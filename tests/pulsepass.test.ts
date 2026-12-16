@@ -298,6 +298,20 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       expect(salbutamolFda).toHaveLength(0);
       expect(salbutamolLocal.disclaimer).toBe(NO_CONFLICT_DISCLAIMER);
 
+      // Omeprazole contraindications referencing H. pylori combination inserts or generic hypersensitivity symptoms must not false-positive
+      const omeprazoleLabel: OpenFdaLabelRecord = {
+        openfda: {
+          generic_name: ["OMEPRAZOLE"],
+          pharm_class_epc: ["Proton Pump Inhibitor [EPC]"],
+        },
+        contraindications: [
+          "4 CONTRAINDICATIONS For information about contraindications of antibacterial agents (clarithromycin and amoxicillin) indicated in combination with omeprazole, refer to the CONTRAINDICATIONS section of their package inserts. Hypersensitivity reactions may include anaphylaxis, anaphylactic shock, angioedema, bronchospasm, acute tubulointerstitial nephritis, and urticaria.",
+        ],
+      };
+      expect(
+        screenOpenFdaLabelAgainstPatient(omeprazoleLabel, "omeprazole", demo)
+      ).toHaveLength(0);
+
       // Multi-word OpenFDA search clause uses per-field AND tokens; label selector avoids unrelated combos
       const multiClause = buildOpenFdaSearchClause("amoxicillin clavulanate");
       expect(multiClause).toContain('openfda.generic_name:%22amoxicillin%22+AND+openfda.generic_name:%22clavulanate%22');

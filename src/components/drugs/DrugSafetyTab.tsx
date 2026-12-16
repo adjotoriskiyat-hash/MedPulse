@@ -61,7 +61,7 @@ export function DrugSafetyTab({ patient, isOffline }: DrugSafetyTabProps) {
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6500);
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
 
     try {
       const response = await fetch("/api/drugs/lookup", {

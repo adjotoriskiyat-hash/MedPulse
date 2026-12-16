@@ -86,18 +86,50 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+const CROSS_REFERENCE_SENTENCE_PATTERN =
+  /\b(?:refer\s+to|see)\s+(?:the\s+)?(?:contraindications|prescribing\s+information|package\s+inserts?)\b/i;
+
+const GENERIC_SYMPTOM_LIST_PATTERN =
+  /\b(?:hypersensitivity|allergic)\s+reactions?\s+(?:may\s+)?include\b/i;
+
+function getContainingSentence(text: string, index: number): string {
+  const before = text.slice(0, index);
+  const startBreak = Math.max(
+    before.lastIndexOf(". "),
+    before.lastIndexOf("; "),
+    before.lastIndexOf("! "),
+    before.lastIndexOf("? ")
+  );
+  const start = startBreak >= 0 ? startBreak + 2 : 0;
+  const after = text.slice(index);
+  const endRel = after.search(/[.;!?](?:\s|$)/);
+  const end = endRel >= 0 ? index + endRel + 1 : text.length;
+  return text.slice(start, end);
+}
+
 function findSynonymMatch(
   text: string,
-  synonyms: string[]
+  synonyms: string[],
+  factorType?: NormalisedFactor["factorType"]
 ): { term: string; index: number; length: number } | null {
   for (const rawTerm of synonyms) {
     const term = rawTerm.trim().toLowerCase();
     if (!term) continue;
     if (term.length < 4 && !SHORT_ALLOWED_TOKENS.has(term)) continue;
 
-    const pattern = new RegExp(`\\b${escapeRegExp(term)}\\b`, "i");
-    const match = pattern.exec(text);
-    if (match && typeof match.index === "number") {
+    const pattern = new RegExp(`\\b${escapeRegExp(term)}\\b`, "gi");
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(text)) !== null) {
+      if (factorType) {
+        const sentence = getContainingSentence(text, match.index);
+        if (CROSS_REFERENCE_SENTENCE_PATTERN.test(sentence)) continue;
+        if (
+          factorType === "condition" &&
+          GENERIC_SYMPTOM_LIST_PATTERN.test(sentence)
+        ) {
+          continue;
+        }
+      }
       return { term, index: match.index, length: match[0].length };
     }
   }
@@ -354,7 +386,7 @@ export function screenOpenFdaLabelAgainstPatient(
         continue;
       }
 
-      const hit = findSynonymMatch(cleaned, factor.synonyms);
+      const hit = findSynonymMatch(cleaned, factor.synonyms, factor.factorType);
       if (!hit) continue;
 
       const excerpt = extractReadableExcerpt(cleaned, hit.index, hit.length);

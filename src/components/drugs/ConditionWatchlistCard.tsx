@@ -55,7 +55,7 @@ export function ConditionWatchlistCard({
           </p>
         </div>
         <span className="rounded-full bg-[#DCEFEB] px-2.5 py-1 text-[11px] font-semibold text-[#123B43]">
-          {groups.length} Watchlist Group{groups.length === 1 ? "" : "s"} · Offline
+          {groups.length} Watchlist Group{groups.length === 1 ? "" : "s"} · Offline-Ready
         </span>
       </div>
 

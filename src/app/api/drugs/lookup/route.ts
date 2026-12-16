@@ -1,3 +1,4 @@
+import https from "node:https";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
@@ -46,6 +47,75 @@ function trimCleanSnippet(raw: string, maxLength: number): string | undefined {
   return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trim();
 }
 
+export const runtime = "nodejs";
+
+const OPENFDA_TIMEOUT_MS = 8000;
+const OPENFDA_HEADERS = {
+  Accept: "application/json",
+  "User-Agent": "PulsePass/1.0 (+https://open.fda.gov)",
+};
+
+function httpsGetJson(
+  url: string,
+  timeoutMs = OPENFDA_TIMEOUT_MS,
+  redirectsLeft = 2
+): Promise<{ statusCode: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      fn();
+    };
+
+    const req = https.get(
+      url,
+      {
+        family: 4,
+        timeout: timeoutMs,
+        headers: OPENFDA_HEADERS,
+      },
+      (res) => {
+        const statusCode = res.statusCode ?? 0;
+        const location = res.headers.location;
+        if (
+          statusCode >= 300 &&
+          statusCode < 400 &&
+          location &&
+          redirectsLeft > 0
+        ) {
+          res.resume();
+          const nextUrl = new URL(location, url).toString();
+          httpsGetJson(nextUrl, timeoutMs, redirectsLeft - 1).then(
+            (result) => finish(() => resolve(result)),
+            (err) => finish(() => reject(err))
+          );
+          return;
+        }
+
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer | string) => {
+          chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+        });
+        res.on("end", () => {
+          finish(() =>
+            resolve({
+              statusCode,
+              body: Buffer.concat(chunks).toString("utf8"),
+            })
+          );
+        });
+        res.on("error", (err) => finish(() => reject(err)));
+      }
+    );
+
+    req.setTimeout(timeoutMs, () => {
+      req.destroy(new Error(`OpenFDA request timed out after ${timeoutMs}ms`));
+    });
+    req.on("error", (err) => finish(() => reject(err)));
+  });
+}
+
 async function queryOpenFdaTerm(term: string): Promise<{
   status: "matched" | "not_found" | "unavailable";
   record?: OpenFdaLabelRecord;
@@ -56,18 +126,22 @@ async function queryOpenFdaTerm(term: string): Promise<{
   const url = `https://api.fda.gov/drug/label.json?search=${searchClause}&limit=5`;
 
   try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(4000),
-      headers: { Accept: "application/json" },
-    });
-    if (response.status === 404) return { status: "not_found" };
-    if (!response.ok) return { status: "unavailable" };
+    const { statusCode, body } = await httpsGetJson(url, OPENFDA_TIMEOUT_MS);
+    if (statusCode === 404) return { status: "not_found" };
+    if (statusCode < 200 || statusCode >= 300) {
+      console.warn(
+        `[OpenFDA] HTTP ${statusCode} for "${term}" (marking unavailable)`
+      );
+      return { status: "unavailable" };
+    }
 
-    const payload = (await response.json()) as { results?: OpenFdaLabelRecord[] };
+    const payload = JSON.parse(body) as { results?: OpenFdaLabelRecord[] };
     const selected = selectBestOpenFdaLabel(payload.results ?? [], term);
     if (!selected) return { status: "not_found" };
     return { status: "matched", record: selected };
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[OpenFDA] Lookup failed for "${term}": ${message}`);
     return { status: "unavailable" };
   }
 }
