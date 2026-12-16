@@ -6,8 +6,11 @@ import {
   resolveDrugAlias,
 } from "@/lib/drug-rules";
 import {
+  buildOpenFdaSearchClause,
+  cleanFdaText,
   mergeDrugConflicts,
   screenOpenFdaLabelAgainstPatient,
+  selectBestOpenFdaLabel,
   type OpenFdaLabelRecord,
 } from "@/lib/openfda-screen";
 import { getPatientById } from "@/lib/repositories/patients-repo";
@@ -34,20 +37,23 @@ const lookupSchema = z.object({
   includeOpenFda: z.boolean().default(true),
 });
 
+function trimCleanSnippet(raw: string, maxLength: number): string | undefined {
+  const cleaned = cleanFdaText(raw);
+  if (!cleaned) return undefined;
+  if (cleaned.length <= maxLength) return cleaned;
+  const cut = cleaned.slice(0, maxLength);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).trim();
+}
+
 async function queryOpenFdaTerm(term: string): Promise<{
   status: "matched" | "not_found" | "unavailable";
   record?: OpenFdaLabelRecord;
 }> {
-  const safeTerm = term.replace(/[^a-zA-Z0-9\s-]/g, "").trim();
-  if (!safeTerm) return { status: "not_found" };
+  const searchClause = buildOpenFdaSearchClause(term);
+  if (!searchClause) return { status: "not_found" };
 
-  const quoted = encodeURIComponent(`"${safeTerm}"`);
-  const searchClause = [
-    `openfda.generic_name:${quoted}`,
-    `openfda.brand_name:${quoted}`,
-    `openfda.substance_name:${quoted}`,
-  ].join("+OR+");
-  const url = `https://api.fda.gov/drug/label.json?search=${searchClause}&limit=1`;
+  const url = `https://api.fda.gov/drug/label.json?search=${searchClause}&limit=5`;
 
   try {
     const response = await fetch(url, {
@@ -58,9 +64,9 @@ async function queryOpenFdaTerm(term: string): Promise<{
     if (!response.ok) return { status: "unavailable" };
 
     const payload = (await response.json()) as { results?: OpenFdaLabelRecord[] };
-    const first = payload.results?.[0];
-    if (!first) return { status: "not_found" };
-    return { status: "matched", record: first };
+    const selected = selectBestOpenFdaLabel(payload.results ?? [], term);
+    if (!selected) return { status: "not_found" };
+    return { status: "matched", record: selected };
   } catch {
     return { status: "unavailable" };
   }
@@ -102,8 +108,8 @@ async function fetchAndScreenOpenFda(
           brandName: record.openfda?.brand_name?.[0],
           genericName: record.openfda?.generic_name?.[0],
           pharmClasses: record.openfda?.pharm_class_epc?.slice(0, 3),
-          warningsSnippet: rawWarning ? rawWarning.slice(0, 320).trim() : undefined,
-          boxedWarningSnippet: rawBoxed ? rawBoxed.slice(0, 260).trim() : undefined,
+          warningsSnippet: trimCleanSnippet(rawWarning, 300),
+          boxedWarningSnippet: trimCleanSnippet(rawBoxed, 240),
           matchedConflictCount: conflicts.length,
           sourceUrl: "https://open.fda.gov/apis/drug/label/",
         },

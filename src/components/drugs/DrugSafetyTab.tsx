@@ -60,10 +60,14 @@ export function DrugSafetyTab({ patient, isOffline }: DrugSafetyTabProps) {
       return;
     }
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 6500);
+
     try {
       const response = await fetch("/api/drugs/lookup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           query: trimmed,
           patientId: patient.patientId,
@@ -83,6 +87,7 @@ export function DrugSafetyTab({ patient, isOffline }: DrugSafetyTabProps) {
     } catch {
       setResult({ ...localResult, openFda: { status: "unavailable" } });
     } finally {
+      clearTimeout(timeoutId);
       setChecking(false);
     }
   };
@@ -91,7 +96,7 @@ export function DrugSafetyTab({ patient, isOffline }: DrugSafetyTabProps) {
     <section className="space-y-5">
       <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-lg font-bold text-[#19343A]">
               Condition-Aware Medication Screening
             </h2>

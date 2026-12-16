@@ -10,7 +10,7 @@ interface OverrideAuditTimelineProps {
 export function OverrideAuditTimeline({ audits }: OverrideAuditTimelineProps) {
   return (
     <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#19343A]">
           <ShieldCheck className="h-4 w-4 text-[#087E83]" aria-hidden="true" />
           Clinician Override Audit Timeline
@@ -41,7 +41,7 @@ export function OverrideAuditTimeline({ audits }: OverrideAuditTimelineProps) {
                   {new Date(event.createdAt).toLocaleString()}
                 </span>
               </div>
-              <p className="mt-1.5 text-[#19343A]">Rationale: {event.overrideReason}</p>
+              <p className="mt-1.5 break-words text-[#19343A]">Rationale: {event.overrideReason}</p>
             </li>
           ))}
         </ol>

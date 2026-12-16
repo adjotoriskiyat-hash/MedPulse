@@ -21,8 +21,12 @@ import {
   resolveDrugAlias,
 } from "@/lib/drug-rules";
 import {
+  buildOpenFdaSearchClause,
+  cleanFdaText,
+  extractReadableExcerpt,
   mergeDrugConflicts,
   screenOpenFdaLabelAgainstPatient,
+  selectBestOpenFdaLabel,
   type OpenFdaLabelRecord,
 } from "@/lib/openfda-screen";
 import {
@@ -257,6 +261,98 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       expect(evaluateDrugSafety("Loratadine", demo).disclaimer).toBe(
         NO_CONFLICT_DISCLAIMER
       );
+    });
+
+    it("prevents false positives on Salbutamol/Albuterol (indicated for asthma & active reliever) and cleans messy FDA excerpts", () => {
+      const demo = createDemoPatient();
+
+      // Realistic Albuterol HFA label mirroring live OpenFDA structure
+      const albuterolLabel: OpenFdaLabelRecord = {
+        openfda: {
+          generic_name: ["ALBUTEROL SULFATE"],
+          brand_name: ["Albuterol Sulfate HFA"],
+          route: ["RESPIRATORY (INHALATION)"],
+          product_type: ["HUMAN PRESCRIPTION DRUG"],
+        },
+        indications_and_usage: [
+          "1 INDICATIONS AND USAGE Albuterol Sulfate HFA is a beta 2-adrenergic agonist indicated for: Treatment or prevention of bronchospasm in adult and pediatric patients with reversible obstructive airway disease.",
+        ],
+        contraindications: [
+          "4 CONTRAINDICATIONS Albuterol Sulfate HFA is contraindicated in patients with a history of hypersensitivity to any of the ingredients [ see Warnings and Precautions ( 5.6 ) ] .",
+        ],
+        warnings_and_cautions: [
+          "5 WARNINGS AND PRECAUTIONS Life-threatening paradoxical bronchospasm may occur. Need for more doses of Albuterol Sulfate HFA than usual may be a sign of deterioration of asthma and requires reevaluation of treatment.",
+        ],
+        drug_interactions: [
+          "7 DRUG INTERACTIONS Beta-blockers may also produce severe bronchospasm in patients with asthma. Therefore, patients with asthma should not normally be treated with beta-blockers.",
+        ],
+      };
+
+      const salbutamolLocal = evaluateDrugSafety("Salbutamol", demo);
+      const salbutamolFda = screenOpenFdaLabelAgainstPatient(
+        albuterolLabel,
+        "Salbutamol",
+        demo
+      );
+      expect(salbutamolLocal.hasConflicts).toBe(false);
+      expect(salbutamolFda).toHaveLength(0);
+      expect(salbutamolLocal.disclaimer).toBe(NO_CONFLICT_DISCLAIMER);
+
+      // Multi-word OpenFDA search clause uses per-field AND tokens; label selector avoids unrelated combos
+      const multiClause = buildOpenFdaSearchClause("amoxicillin clavulanate");
+      expect(multiClause).toContain('openfda.generic_name:%22amoxicillin%22+AND+openfda.generic_name:%22clavulanate%22');
+
+      const pickedAcetaminophen = selectBestOpenFdaLabel(
+        [
+          {
+            openfda: {
+              generic_name: ["ACETAMINOPHEN, DEXTROMETHORPHAN HBR, PHENYLEPHRINE HCL"],
+              product_type: ["HUMAN PRESCRIPTION DRUG"],
+            },
+            contraindications: ["Combo contraindication"],
+          },
+          {
+            openfda: {
+              generic_name: ["ACETAMINOPHEN"],
+              product_type: ["HUMAN OTC DRUG"],
+            },
+          },
+        ],
+        "acetaminophen"
+      );
+      expect(pickedAcetaminophen?.openfda?.generic_name?.[0]).toBe("ACETAMINOPHEN");
+
+      // Excerpt cleaner strips FDA cross-references, normalises Unicode hyphens, and avoids mid-word slicing
+      const cleaned = cleanFdaText(
+        "4 CONTRAINDICATIONS History of hypersensitivity to amoxicillin or other beta\u2011lactam drugs [ see Warnings and Precautions ( 5.7, 5.9 ) ] ."
+      );
+      expect(cleaned).not.toContain("4 CONTRAINDICATIONS");
+      expect(cleaned).not.toContain("5.7");
+      expect(cleaned).toContain("beta-lactam");
+
+      const excerpt = extractReadableExcerpt(cleaned, cleaned.indexOf("beta-lactam"), 11);
+      expect(excerpt.startsWith("History")).toBe(true);
+      expect(excerpt).toContain("beta-lactam");
+    });
+
+    it("persists Clinician Override AuditEvent for OpenFDA-only conflicts", async () => {
+      const openFdaOverrideReq = new Request("http://localhost/api/audit-events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patientId: DEMO_PATIENT_ID,
+          medicationQueried: "Zanamivir",
+          matchedRuleIds: ["OPENFDA_CONTRAINDICATIONS_ASTHMA"],
+          clinicianName: "Dr. Tunde Balogun",
+          clinicianRole: "Emergency Physician",
+          overrideReason: "Specialist respiratory review completed; alternative antiviral unavailable.",
+        }),
+      });
+      const res = await auditOverrideRoute(openFdaOverrideReq);
+      expect(res.status).toBe(201);
+
+      const events = await listAuditEvents(DEMO_PATIENT_ID);
+      expect(events.some((e) => e.matchedRuleIds.includes("OPENFDA_CONTRAINDICATIONS_ASTHMA"))).toBe(true);
     });
   });
 

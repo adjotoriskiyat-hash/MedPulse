@@ -1,5 +1,6 @@
 import {
   normalisePatientFactors,
+  resolveDrugAlias,
   type NormalisedFactor,
   type PatientDrugContext,
 } from "./drug-rules";
@@ -11,7 +12,11 @@ export interface OpenFdaLabelRecord {
     generic_name?: string[];
     substance_name?: string[];
     pharm_class_epc?: string[];
+    product_type?: string[];
+    route?: string[];
   };
+  indications_and_usage?: string[];
+  purpose?: string[];
   contraindications?: string[];
   boxed_warning?: string[];
   do_not_use?: string[];
@@ -71,7 +76,7 @@ const LABEL_SECTIONS: LabelSectionSpec[] = [
     label: "OpenFDA Drug Label — Drug Interactions",
     severity: "MODERATE",
     getText: (r) => (r.drug_interactions ?? []).join(" "),
-    allowedTypes: ["medication", "condition"],
+    allowedTypes: ["medication"],
   },
 ];
 
@@ -99,6 +104,28 @@ function findSynonymMatch(
   return null;
 }
 
+const INDICATION_CUE_PATTERN =
+  /\b(indicated\s+for|treatment\s+of|treatment\s+or\s+prevention|prevention\s+of|relief\s+of|maintenance\s+treatment|temporarily\s+relieves|reliever|prophylaxis\s+of|management\s+of)\b/i;
+
+const NEGATED_INDICATION_PATTERN =
+  /\b(not\s+indicated|limitations?\s+of\s+use|contraindicated|do\s+not\s+use|should\s+not\s+be\s+used)\b/i;
+
+export function cleanFdaText(rawText: string): string {
+  return rawText
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .replace(/\[\s*see\s+[^\]]+\]/gi, " ")
+    .replace(/\(\s*\d+(?:\.\d+)*\s*\)/g, " ")
+    .replace(/\.{3,}/g, " ")
+    .replace(/[•▪■●]/g, "; ")
+    .replace(
+      /^(?:\d+(?:\.\d+)*\s+)?(?:CONTRAINDICATIONS|BOXED WARNING|WARNINGS AND PRECAUTIONS|WARNINGS|PRECAUTIONS|ASK A DOCTOR|DRUG INTERACTIONS|INDICATIONS AND USAGE)\s*:?\s*/i,
+      ""
+    )
+    .replace(/\s+([.,;:])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function extractReadableExcerpt(
   rawText: string,
   matchIndex: number,
@@ -108,32 +135,113 @@ export function extractReadableExcerpt(
   const cleaned = rawText.replace(/\s+/g, " ").trim();
   if (!cleaned) return "";
 
-  // Re-locate roughly in cleaned string if whitespace collapsed
   const safeIndex = Math.min(Math.max(0, matchIndex), Math.max(0, cleaned.length - 1));
 
-  // Walk backwards to sentence start (up to 110 chars)
-  const lookbackStart = Math.max(0, safeIndex - 110);
+  // Walk backwards up to 220 chars to find a clean sentence start; snap to word boundary otherwise.
+  const lookbackStart = Math.max(0, safeIndex - 220);
   const beforeSlice = cleaned.slice(lookbackStart, safeIndex);
   const lastBreak = Math.max(
     beforeSlice.lastIndexOf(". "),
-    beforeSlice.lastIndexOf("; "),
-    beforeSlice.lastIndexOf("• ")
+    beforeSlice.lastIndexOf("! "),
+    beforeSlice.lastIndexOf("? "),
+    beforeSlice.lastIndexOf("; ")
   );
-  const start = lastBreak >= 0 ? lookbackStart + lastBreak + 2 : lookbackStart;
 
-  // Walk forwards to end of 1-2 sentences (up to maxLength)
+  let start: number;
+  if (lastBreak >= 0) {
+    start = lookbackStart + lastBreak + 2;
+  } else if (lookbackStart === 0) {
+    start = 0;
+  } else {
+    const nextSpace = cleaned.indexOf(" ", lookbackStart);
+    start = nextSpace >= 0 && nextSpace < safeIndex ? nextSpace + 1 : lookbackStart;
+  }
+
+  // Ensure the matched token is comfortably inside the window even for very long sentences.
+  if (safeIndex + matchLength - start > maxLength - 30) {
+    const tightStart = Math.max(0, safeIndex - 80);
+    const nextSpace = cleaned.indexOf(" ", tightStart);
+    start =
+      tightStart === 0
+        ? 0
+        : nextSpace >= 0 && nextSpace < safeIndex
+          ? nextSpace + 1
+          : tightStart;
+  }
+
+  // Walk forwards to end of 1-2 complete sentences (never truncating mid-word).
   const rawEnd = Math.min(cleaned.length, start + maxLength);
   const windowText = cleaned.slice(start, rawEnd);
   const matchEndInWindow = Math.max(0, safeIndex + matchLength - start);
-  const nextPeriod = windowText.indexOf(". ", matchEndInWindow);
-  const end =
-    nextPeriod > matchEndInWindow && nextPeriod < maxLength - 10
-      ? start + nextPeriod + 1
-      : rawEnd;
 
+  let end = rawEnd;
+  const firstPeriod = windowText.indexOf(". ", matchEndInWindow);
+  if (firstPeriod >= matchEndInWindow && firstPeriod < maxLength - 8) {
+    end = start + firstPeriod + 1;
+    // Include a brief second sentence if the first sentence is very short.
+    if (end - start < 95) {
+      const secondPeriod = windowText.indexOf(". ", firstPeriod + 2);
+      if (secondPeriod > firstPeriod && secondPeriod < maxLength - 8) {
+        end = start + secondPeriod + 1;
+      }
+    }
+  } else if (windowText.endsWith(".") && rawEnd === cleaned.length) {
+    end = rawEnd;
+  } else if (rawEnd < cleaned.length) {
+    const lastSpace = windowText.lastIndexOf(" ");
+    if (lastSpace > matchEndInWindow) {
+      end = start + lastSpace;
+    }
+  }
+
+  const slice = cleaned.slice(start, end).trim().replace(/^[,;:\-]\s*/, "");
   const prefix = start > 0 ? "…" : "";
-  const suffix = end < cleaned.length ? "…" : "";
-  return `${prefix}${cleaned.slice(start, end).trim()}${suffix}`;
+  const suffix = end < cleaned.length && !/[.!?]$/.test(slice) ? "…" : "";
+  return `${prefix}${slice}${suffix}`;
+}
+
+function isSameDrugAsMedicationFactor(
+  label: OpenFdaLabelRecord,
+  drugQuery: string,
+  factor: NormalisedFactor
+): boolean {
+  if (factor.factorType !== "medication") return false;
+  const resolved = resolveDrugAlias(drugQuery).resolved;
+  const identityText = cleanFdaText(
+    [
+      drugQuery,
+      resolved,
+      ...(label.openfda?.generic_name ?? []),
+      ...(label.openfda?.brand_name ?? []),
+      ...(label.openfda?.substance_name ?? []),
+    ].join(" ")
+  );
+  if (!identityText) return false;
+  return Boolean(findSynonymMatch(identityText, factor.synonyms));
+}
+
+function isDrugIndicatedForCondition(
+  label: OpenFdaLabelRecord,
+  factor: NormalisedFactor
+): boolean {
+  if (factor.factorType !== "condition") return false;
+  const rawIndications = [
+    ...(label.indications_and_usage ?? []),
+    ...(label.purpose ?? []),
+  ].join(" ");
+  const cleaned = cleanFdaText(rawIndications);
+  if (!cleaned) return false;
+
+  const sentences = cleaned.split(/(?<=[.!?])\s+/);
+  const hasGlobalCue = INDICATION_CUE_PATTERN.test(cleaned);
+  for (const sentence of sentences) {
+    if (NEGATED_INDICATION_PATTERN.test(sentence)) continue;
+    const hit = findSynonymMatch(sentence, factor.synonyms);
+    if (hit && (INDICATION_CUE_PATTERN.test(sentence) || hasGlobalCue)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function matchPharmClasses(
@@ -217,10 +325,19 @@ export function screenOpenFdaLabelAgainstPatient(
   for (const section of LABEL_SECTIONS) {
     const rawText = section.getText(label);
     if (!rawText || rawText.trim().length < 8) continue;
-    const cleaned = rawText.replace(/\s+/g, " ").trim();
+    const cleaned = cleanFdaText(rawText);
+    if (cleaned.length < 8) continue;
 
     for (const factor of factors) {
       if (!section.allowedTypes.includes(factor.factorType)) continue;
+      if (isSameDrugAsMedicationFactor(label, drugQuery, factor)) continue;
+      if (
+        section.id !== "BOXED_WARNING" &&
+        isDrugIndicatedForCondition(label, factor)
+      ) {
+        continue;
+      }
+
       const prefix =
         factor.factorType === "allergy"
           ? "Allergy"
@@ -293,4 +410,92 @@ export function mergeDrugConflicts(
     if (a.origin !== b.origin) return a.origin === "local" ? -1 : 1;
     return 0;
   });
+}
+
+/**
+ * Builds an OpenFDA `search=` clause that handles both single-word drugs and
+ * multi-word generics (e.g. "amoxicillin clavulanate" matching "AMOXICILLIN AND CLAVULANATE POTASSIUM").
+ */
+export function buildOpenFdaSearchClause(term: string): string | null {
+  const tokens = term
+    .replace(/[^a-zA-Z0-9\s-]/g, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0) return null;
+
+  const fields = [
+    "openfda.generic_name",
+    "openfda.brand_name",
+    "openfda.substance_name",
+  ];
+
+  if (tokens.length === 1) {
+    const quoted = encodeURIComponent(`"${tokens[0]}"`);
+    return fields.map((f) => `${f}:${quoted}`).join("+OR+");
+  }
+
+  return fields
+    .map(
+      (f) =>
+        `(${tokens
+          .map((t) => `${f}:${encodeURIComponent(`"${t}"`)}`)
+          .join("+AND+")})`
+    )
+    .join("+OR+");
+}
+
+/**
+ * Picks the most clinically relevant OpenFDA label from a small candidate batch,
+ * preferring single-ingredient exact matches over unrelated combo products and
+ * favouring labels with structured contraindications / pharmacologic classes.
+ */
+export function selectBestOpenFdaLabel(
+  records: OpenFdaLabelRecord[],
+  term: string
+): OpenFdaLabelRecord | undefined {
+  const queryTokens = term
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .split(/\s+/)
+    .filter(Boolean);
+
+  let best: OpenFdaLabelRecord | undefined;
+  let bestScore = -Infinity;
+
+  for (const record of records) {
+    let score = 0;
+    const generic = (record.openfda?.generic_name?.[0] ?? "").toLowerCase();
+    const brand = (record.openfda?.brand_name?.[0] ?? "").toLowerCase();
+    const productType = (record.openfda?.product_type?.[0] ?? "").toUpperCase();
+    const routes = (record.openfda?.route ?? []).join(" ").toUpperCase();
+
+    if (queryTokens.length === 1) {
+      const looksLikeCombo = generic.includes(",") || /\band\b/.test(generic);
+      if (generic === queryTokens[0] || brand === queryTokens[0]) {
+        score += 12;
+      } else if (generic.startsWith(queryTokens[0]) && !looksLikeCombo) {
+        score += 9;
+      } else if (!looksLikeCombo && generic.includes(queryTokens[0])) {
+        score += 6;
+      } else if (looksLikeCombo) {
+        score -= 8;
+      }
+    } else if (queryTokens.every((t) => generic.includes(t))) {
+      score += 10;
+    }
+
+    if (record.contraindications?.length) score += 4;
+    if (record.openfda?.pharm_class_epc?.length) score += 3;
+    if (record.boxed_warning?.length) score += 2;
+    if (productType.includes("PRESCRIPTION")) score += 2;
+    if (routes.includes("ORAL") || routes.includes("RESPIRATORY")) score += 1;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = record;
+    }
+  }
+
+  return best ?? records[0];
 }

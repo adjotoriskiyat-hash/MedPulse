@@ -72,7 +72,7 @@ export function ConditionWatchlistCard({
             return (
               <div
                 key={group.id}
-                className={`flex flex-col justify-between rounded-xl border p-4 ${
+                className={`flex min-w-0 flex-col justify-between rounded-xl border p-4 ${
                   isHigh
                     ? "border-[#DC2626]/25 bg-[#DC2626]/[0.03]"
                     : "border-[#F59E0B]/40 bg-[#FEF3C7]/35"
@@ -81,7 +81,7 @@ export function ConditionWatchlistCard({
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${meta.badgeClass}`}
+                      className={`max-w-full rounded-full px-2.5 py-0.5 text-[10px] font-bold break-words uppercase ${meta.badgeClass}`}
                     >
                       {meta.prefix}: {group.matchedFactor}
                     </span>
