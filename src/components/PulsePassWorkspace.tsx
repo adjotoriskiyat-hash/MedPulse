@@ -4,11 +4,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, FileHeart, LayoutDashboard, QrCode, ShieldAlert } from "lucide-react";
 import { useVitalsSync } from "@/hooks/useVitalsSync";
 import { hasActiveServerSimulatedAlert, loadPersistedAlarm } from "@/lib/alarm-storage";
-import { createDemoPatient } from "@/lib/demo-patient";
 import { getLatestLocalPatient, savePatientLocally } from "@/lib/db";
+import { createCustomPatientClient, loadDemoPresetClient } from "@/lib/patient-client";
 import type { PatientProfile, VitalReading } from "@/lib/types";
 import { AppHeader } from "./AppHeader";
 import { AppShell, type ShellNavItem } from "./AppShell";
+import { CreateCustomPatientModal } from "./CreateCustomPatientModal";
 import { PatientWelcomeCard } from "./PatientWelcomeCard";
 import { DrugSafetyTab } from "./drugs/DrugSafetyTab";
 import { OverviewTab } from "./overview/OverviewTab";
@@ -32,6 +33,7 @@ export function PulsePassWorkspace() {
   const [simulatorVisited, setSimulatorVisited] = useState(false);
   const [patient, setPatient] = useState<PatientProfile | null>(null);
   const [loadingDemo, setLoadingDemo] = useState(false);
+  const [customModalOpen, setCustomModalOpen] = useState(false);
   const [networkBlackout, setNetworkBlackout] = useState(false);
   const [storageMode, setStorageMode] = useState<"mongodb" | "memory" | null>(null);
   const [liveVital, setLiveVital] = useState<VitalReading | null>(null);
@@ -80,30 +82,26 @@ export function PulsePassWorkspace() {
     if (next === "simulator") setSimulatorVisited(true);
   }, []);
 
-  const handleLoadDemoPatient = async () => {
+  const activatePatient = useCallback(async (next: PatientProfile) => {
+    await savePatientLocally({ ...next, updatedAt: new Date().toISOString() });
+    setLiveVital(null);
+    setAlarmStage("IDLE");
+    setPatient(next);
+    await syncAlarmStateForPatient(next.patientId);
+  }, [syncAlarmStateForPatient]);
+
+  const handleSelectDemoPreset = async (presetId?: string) => {
     setLoadingDemo(true);
-    const fallbackDemo = createDemoPatient();
-    let loaded = fallbackDemo;
-    try {
-      if (!effectiveOffline) {
-        const res = await fetch("/api/patients", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ loadDemo: true }),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { patient: PatientProfile; mode?: "mongodb" | "memory" };
-          if (data.mode) setStorageMode(data.mode);
-          loaded = data.patient;
-        }
-      }
-    } catch {
-      // Fallback to local Dexie seeding when offline.
-    }
-    await savePatientLocally(loaded);
-    setPatient(loaded);
-    await syncAlarmStateForPatient(loaded.patientId);
+    const { patient: loaded, mode } = await loadDemoPresetClient(presetId, effectiveOffline);
+    if (mode) setStorageMode(mode);
+    await activatePatient(loaded);
     setLoadingDemo(false);
+  };
+
+  const handleCreateCustomPatient = async (draft: PatientProfile) => {
+    const { patient: saved, mode } = await createCustomPatientClient(draft, effectiveOffline);
+    if (mode) setStorageMode(mode);
+    await activatePatient(saved);
   };
 
   const navItems: ShellNavItem[] = [
@@ -132,21 +130,28 @@ export function PulsePassWorkspace() {
           queuedVitalsCount={queuedCount}
           syncStatus={syncStatus}
           storageMode={storageMode}
+          activePatientId={patient?.patientId}
           loadingDemo={loadingDemo}
-          onLoadDemoPatient={() => void handleLoadDemoPatient()}
+          onSelectDemoPreset={(presetId) => void handleSelectDemoPreset(presetId)}
+          onOpenCustomModal={() => setCustomModalOpen(true)}
           onSyncNow={() => void syncPendingVitals()}
         />
       }
     >
           {!patient ? (
-            <PatientWelcomeCard loadingDemo={loadingDemo} onLoadDemoPatient={() => void handleLoadDemoPatient()} />
+            <PatientWelcomeCard
+              loadingDemo={loadingDemo}
+              onSelectDemoPreset={(presetId) => void handleSelectDemoPreset(presetId)}
+              onOpenCustomModal={() => setCustomModalOpen(true)}
+            />
           ) : (
             <>
               {activeTab === "overview" && (
-                <OverviewTab patient={patient} effectiveOffline={effectiveOffline} queuedCount={queuedCount} syncStatus={syncStatus} lastSyncNote={lastSyncNote} liveVital={liveVital} alarmStage={alarmStage} onNavigate={selectTab} />
+                <OverviewTab key={patient.patientId} patient={patient} effectiveOffline={effectiveOffline} queuedCount={queuedCount} syncStatus={syncStatus} lastSyncNote={lastSyncNote} liveVital={liveVital} alarmStage={alarmStage} onNavigate={selectTab} />
               )}
               {activeTab === "vault" && (
                 <MedicalVaultTab
+                  key={patient.patientId}
                   patient={patient}
                   isOffline={effectiveOffline}
                   onStorageModeDetected={setStorageMode}
@@ -156,11 +161,12 @@ export function PulsePassWorkspace() {
                   }}
                 />
               )}
-              {activeTab === "drugs" && <DrugSafetyTab patient={patient} isOffline={effectiveOffline} />}
-              {activeTab === "pass" && <ClinicPassTab patient={patient} isOffline={effectiveOffline} />}
+              {activeTab === "drugs" && <DrugSafetyTab key={patient.patientId} patient={patient} isOffline={effectiveOffline} />}
+              {activeTab === "pass" && <ClinicPassTab key={patient.patientId} patient={patient} isOffline={effectiveOffline} />}
               {simulatorVisited && (
                 <div className={activeTab === "simulator" ? "block" : "hidden"}>
                   <PulseGuardTab
+                    key={patient.patientId}
                     patient={patient}
                     isOffline={browserOffline}
                     networkBlackout={networkBlackout}
@@ -179,6 +185,11 @@ export function PulsePassWorkspace() {
               )}
             </>
           )}
+      <CreateCustomPatientModal
+        open={customModalOpen}
+        onClose={() => setCustomModalOpen(false)}
+        onCreatePatient={handleCreateCustomPatient}
+      />
     </AppShell>
   );
 }

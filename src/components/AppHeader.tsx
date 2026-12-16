@@ -7,12 +7,12 @@ import {
   Database,
   Plus,
   RefreshCw,
-  Sparkles,
   Stethoscope,
   UserRound,
   Wifi,
 } from "lucide-react";
 import type { SyncStatus } from "@/lib/types";
+import { DemoProfileSwitcher } from "./DemoProfileSwitcher";
 
 interface AppHeaderProps {
   pageTitle: string;
@@ -23,8 +23,10 @@ interface AppHeaderProps {
   queuedVitalsCount: number;
   syncStatus: SyncStatus;
   storageMode: "mongodb" | "memory" | null;
+  activePatientId?: string;
   loadingDemo?: boolean;
-  onLoadDemoPatient?: () => void;
+  onSelectDemoPreset?: (presetId: string) => void;
+  onOpenCustomModal?: () => void;
   onSyncNow?: () => void;
 }
 
@@ -37,8 +39,10 @@ export function AppHeader({
   queuedVitalsCount,
   syncStatus,
   storageMode,
+  activePatientId,
   loadingDemo = false,
-  onLoadDemoPatient,
+  onSelectDemoPreset,
+  onOpenCustomModal,
   onSyncNow,
 }: AppHeaderProps) {
   const effectiveOffline = isOffline || networkBlackout;
@@ -130,16 +134,13 @@ export function AppHeader({
             )}
           </Link>
 
-          {onLoadDemoPatient && (
-            <button
-              type="button"
-              onClick={onLoadDemoPatient}
-              disabled={loadingDemo}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#06686C] disabled:opacity-60"
-            >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{loadingDemo ? "Loading…" : "Load Demo Patient"}</span>
-            </button>
+          {onSelectDemoPreset && onOpenCustomModal && (
+            <DemoProfileSwitcher
+              activePatientId={activePatientId}
+              loadingDemo={loadingDemo}
+              onSelectDemoPreset={onSelectDemoPreset}
+              onOpenCustomModal={onOpenCustomModal}
+            />
           )}
         </div>
       </div>

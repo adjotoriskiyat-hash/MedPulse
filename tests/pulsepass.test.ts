@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { GET as listAlertsRoute } from "@/app/api/alerts/route";
 import { POST as ackAlertRoute } from "@/app/api/alerts/[id]/ack/route";
-import { PUT as updatePatientRoute } from "@/app/api/patients/route";
+import { POST as createPatientRoute, PUT as updatePatientRoute } from "@/app/api/patients/route";
 import { POST as syncVitalsRoute } from "@/app/api/vitals/sync/route";
 import { POST as auditOverrideRoute } from "@/app/api/audit-events/route";
 import {
@@ -13,7 +13,17 @@ import {
   shouldClearStaleLocalAlarm,
   type PersistedAlarmState,
 } from "@/lib/alarm-storage";
-import { createDemoPatient, DEMO_PATIENT_ID, DEMO_PATIENT_PIN } from "@/lib/demo-patient";
+import {
+  buildCustomPatientProfile,
+  createDemoPatient,
+  createDemoPatientById,
+  DEMO_PATIENT_ID,
+  DEMO_PATIENT_PIN,
+  DEMO_PATIENT_PRESETS,
+  DEMO_TUNDE_ID,
+  DEMO_ZAINAB_ID,
+} from "@/lib/demo-patient";
+import { validateAndBuildCustomPatient } from "@/lib/patient-client";
 import {
   evaluateDrugSafety,
   getIncompatibleDrugsForPatient,
@@ -834,6 +844,106 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       expect(built.isSimulated).toBe(true);
       expect(built.status).toBe("ACTIVE");
       expect(built.simulationSessionId).toBe("sim-cross-route");
+    });
+  });
+
+  describe("7. Demo patient presets, custom patient modal validation & profile-aware watchlists", () => {
+    it("exports three complete demo presets with distinct condition/allergy watchlists and drug screening results", async () => {
+      expect(DEMO_PATIENT_PRESETS).toHaveLength(3);
+
+      for (const preset of DEMO_PATIENT_PRESETS) {
+        const profile = createDemoPatientById(preset.id);
+        expect(profile.patientId).toBe(preset.id);
+        expect(profile.bloodGroup.length).toBeGreaterThan(0);
+        expect(profile.emergencyContacts.length).toBeGreaterThan(0);
+        expect(profile.smartActionPlan.immediateSteps.length).toBeGreaterThan(0);
+        expect(profile.passPin).toBe(DEMO_PATIENT_PIN);
+        expect(preset.clinicPassPin).toBe(DEMO_PATIENT_PIN);
+      }
+
+      // Tunde Bakare: Hypertension & Peptic Ulcer + Sulfa allergy
+      const tunde = createDemoPatientById(DEMO_TUNDE_ID);
+      const tundeWatchlist = getIncompatibleDrugsForPatient(tunde);
+      expect(tundeWatchlist.some((g) => g.matchedFactor === "Sulfa")).toBe(true);
+      expect(tundeWatchlist.some((g) => g.matchedFactor === "Peptic Ulcer")).toBe(true);
+      expect(tundeWatchlist.some((g) => g.matchedFactor === "Hypertension")).toBe(true);
+      expect(evaluateDrugSafety("Septrin", tunde).hasConflicts).toBe(true);
+      expect(evaluateDrugSafety("Sudafed", tunde).hasConflicts).toBe(true);
+      expect(evaluateDrugSafety("Diclofenac", tunde).hasConflicts).toBe(true);
+      // Tunde does not have a Penicillin allergy
+      expect(evaluateDrugSafety("Augmentin", tunde).hasConflicts).toBe(false);
+      expect(evaluateDrugSafety("Augmentin", tunde).disclaimer).toBe(NO_CONFLICT_DISCLAIMER);
+
+      // Zainab Musa: Type 2 Diabetes & Mild Kidney Impairment + no known drug allergies
+      const zainab = createDemoPatientById(DEMO_ZAINAB_ID);
+      expect(zainab.allergies).toEqual([]);
+      const zainabWatchlist = getIncompatibleDrugsForPatient(zainab);
+      expect(
+        zainabWatchlist.some((g) => g.matchedFactor === "Mild Kidney Impairment")
+      ).toBe(true);
+      expect(
+        zainabWatchlist.some((g) => g.matchedFactor === "Type 2 Diabetes")
+      ).toBe(true);
+      expect(evaluateDrugSafety("Ibuprofen", zainab).hasConflicts).toBe(true);
+      expect(evaluateDrugSafety("Prednisolone", zainab).hasConflicts).toBe(true);
+      expect(evaluateDrugSafety("Paracetamol", zainab).hasConflicts).toBe(false);
+      expect(evaluateDrugSafety("Paracetamol", zainab).disclaimer).toBe(NO_CONFLICT_DISCLAIMER);
+
+      // Presets seed via POST /api/patients and support QR Clinic Pass even with zero allergies
+      const seedRes = await createPatientRoute(
+        new Request("http://localhost/api/patients", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ loadDemo: true, presetId: DEMO_ZAINAB_ID }),
+        })
+      );
+      expect(seedRes.status).toBe(201);
+      const { token } = await createClinicPass(DEMO_ZAINAB_ID);
+      const stage1 = await getStageOneEmergencyStrip(token);
+      expect(stage1.ok).toBe(true);
+      if (stage1.ok) {
+        expect(stage1.data.bloodGroup).toBe("B+");
+        expect(stage1.data.allergies).toEqual([]);
+      }
+    });
+
+    it("validates custom patient creation and persists custom profiles through POST /api/patients", async () => {
+      const invalid = validateAndBuildCustomPatient({
+        name: " ",
+        age: "30",
+        bloodGroup: "O+",
+        conditions: [],
+        customConditions: "",
+        allergies: [],
+        customAllergies: "",
+        contactName: "",
+        contactPhone: "",
+      });
+      expect(invalid.ok).toBe(false);
+
+      const built = buildCustomPatientProfile({
+        name: "Chinedu Osei",
+        age: 42,
+        bloodGroup: "AB+",
+        chronicConditions: ["Liver Disease", "Hypertension"],
+        allergies: ["Penicillin"],
+        emergencyContactName: "Amaka Osei",
+        emergencyContactPhone: "+234 803 555 0100",
+      });
+
+      const createRes = await createPatientRoute(
+        new Request("http://localhost/api/patients", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(built),
+        })
+      );
+      expect(createRes.status).toBe(201);
+
+      const watchlist = getIncompatibleDrugsForPatient(built);
+      expect(watchlist.some((g) => g.matchedFactor === "Liver Disease")).toBe(true);
+      expect(watchlist.some((g) => g.matchedFactor === "Penicillin")).toBe(true);
+      expect(evaluateDrugSafety("Paracetamol", built).hasConflicts).toBe(true);
     });
   });
 });

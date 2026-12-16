@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BellRing, CheckCircle2, Clock } from "lucide-react";
 import { getLocalAudits, getRecentVitalsLocally } from "@/lib/db";
-import { DEMO_PATIENT_ID, DEMO_PATIENT_PIN } from "@/lib/demo-patient";
+import { DEMO_PATIENT_PIN, isDemoPatientId } from "@/lib/demo-patient";
 import type {
   AccessLogEntry,
   AuditEventRecord,
@@ -102,7 +102,7 @@ export function OverviewTab({
         <p className="mt-1 text-xs text-[#6D8185]">
           {patient.name} · Age {patient.age} · Blood Group{" "}
           <strong className="text-[#DC2626]">{patient.bloodGroup}</strong> · Vault v{patient.version}
-          {patient.patientId === DEMO_PATIENT_ID && (
+          {isDemoPatientId(patient.patientId) && (
             <> · Demo Pass PIN: <strong className="text-[#19343A]">{DEMO_PATIENT_PIN}</strong></>
           )}
         </p>

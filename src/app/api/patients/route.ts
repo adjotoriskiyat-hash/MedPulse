@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createDemoPatient } from "@/lib/demo-patient";
+import { createDemoPatientById } from "@/lib/demo-patient";
 import {
   createOrSeedPatient,
   getPatientById,
@@ -40,7 +40,8 @@ export async function POST(request: Request) {
     const body = (await request.json()) as Record<string, unknown>;
 
     if (body.loadDemo === true) {
-      const demo = createDemoPatient();
+      const presetId = typeof body.presetId === "string" ? body.presetId : undefined;
+      const demo = createDemoPatientById(presetId);
       const { patient, mode } = await createOrSeedPatient(
         demo,
         Boolean(body.reset)
