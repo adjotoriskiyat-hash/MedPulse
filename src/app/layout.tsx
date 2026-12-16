@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0D5C63",
+  themeColor: "#123B43",
   width: "device-width",
   initialScale: 1,
 };
@@ -22,7 +22,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-[#F6F8F7] text-[#0F292E] antialiased">
+      <body className="min-h-screen bg-[#F5F8F7] text-[#19343A] antialiased">
         <ServiceWorkerRegistrar />
         {children}
       </body>

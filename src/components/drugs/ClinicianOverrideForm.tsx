@@ -102,7 +102,7 @@ export function ClinicianOverrideForm({
         Document Clinician Override — Saved to AuditEvent Log
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Clinician Name
           <input
             required
@@ -110,10 +110,10 @@ export function ClinicianOverrideForm({
             value={clinicianName}
             onChange={(e) => setClinicianName(e.target.value)}
             placeholder="e.g., Dr. Ngozi Eze"
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 px-3 py-2 text-xs"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 px-3 py-2 text-xs text-[#19343A]"
           />
         </label>
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Clinician Role
           <input
             required
@@ -121,11 +121,11 @@ export function ClinicianOverrideForm({
             value={clinicianRole}
             onChange={(e) => setClinicianRole(e.target.value)}
             placeholder="e.g., Emergency Physician / Pharmacist"
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 px-3 py-2 text-xs"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 px-3 py-2 text-xs text-[#19343A]"
           />
         </label>
       </div>
-      <label className="block text-xs font-semibold text-[#0F292E]">
+      <label className="block text-xs font-semibold text-[#19343A]">
         Written Clinical Rationale
         <textarea
           required
@@ -134,7 +134,7 @@ export function ClinicianOverrideForm({
           value={overrideReason}
           onChange={(e) => setOverrideReason(e.target.value)}
           placeholder="Document benefit-risk assessment and monitoring plan..."
-          className="mt-1 w-full rounded-lg border border-[#0F292E]/20 px-3 py-2 text-xs"
+          className="mt-1 w-full rounded-xl border border-[#123B43]/20 px-3 py-2 text-xs text-[#19343A]"
         />
       </label>
       {error && <p className="text-xs font-semibold text-[#DC2626]">{error}</p>}
@@ -142,14 +142,14 @@ export function ClinicianOverrideForm({
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="rounded-lg border border-[#0F292E]/20 px-3 py-1.5 text-xs font-semibold text-[#0F292E]"
+          className="rounded-xl border border-[#123B43]/20 px-3 py-1.5 text-xs font-semibold text-[#19343A] hover:bg-[#F5F8F7]"
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={submitting}
-          className="rounded-lg bg-[#DC2626] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#b91c1c] disabled:opacity-60"
+          className="rounded-xl bg-[#DC2626] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#b91c1c] disabled:opacity-60"
         >
           {submitting ? "Logging Override…" : "Confirm & Log Override"}
         </button>

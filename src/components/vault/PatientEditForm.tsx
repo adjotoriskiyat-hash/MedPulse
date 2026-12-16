@@ -78,16 +78,16 @@ export function PatientEditForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Full Name
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 bg-white px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 bg-white px-3 py-2 text-sm text-[#19343A]"
           />
         </label>
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Age
           <input
             type="number"
@@ -96,15 +96,15 @@ export function PatientEditForm({
             value={age}
             onChange={(e) => setAge(e.target.value)}
             required
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 bg-white px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 bg-white px-3 py-2 text-sm text-[#19343A]"
           />
         </label>
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Blood Group
           <select
             value={bloodGroup}
             onChange={(e) => setBloodGroup(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 bg-white px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 bg-white px-3 py-2 text-sm text-[#19343A]"
           >
             {["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"].map((bg) => (
               <option key={bg} value={bg}>
@@ -116,61 +116,61 @@ export function PatientEditForm({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Allergies (comma-separated)
           <input
             value={allergiesText}
             onChange={(e) => setAllergiesText(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 bg-white px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 bg-white px-3 py-2 text-sm text-[#19343A]"
           />
         </label>
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Chronic Conditions (comma-separated)
           <input
             value={conditionsText}
             onChange={(e) => setConditionsText(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 bg-white px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 bg-white px-3 py-2 text-sm text-[#19343A]"
           />
         </label>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Rescue Medication
           <input
             value={rescueMed}
             onChange={(e) => setRescueMed(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 bg-white px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 bg-white px-3 py-2 text-sm text-[#19343A]"
           />
         </label>
-        <label className="block text-xs font-semibold text-[#0F292E]">
+        <label className="block text-xs font-semibold text-[#19343A]">
           Update 4-Digit Clinic Pass PIN (optional)
           <input
             value={newPin}
             onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
             placeholder="Leave blank to keep current PIN"
             inputMode="numeric"
-            className="mt-1 w-full rounded-lg border border-[#0F292E]/20 bg-white px-3 py-2 text-sm"
+            className="mt-1 w-full rounded-xl border border-[#123B43]/20 bg-white px-3 py-2 text-sm text-[#19343A]"
           />
         </label>
       </div>
 
-      <label className="block text-xs font-semibold text-[#0F292E]">
+      <label className="block text-xs font-semibold text-[#19343A]">
         Smart Action Plan Steps (one per line)
         <textarea
           rows={3}
           value={stepsText}
           onChange={(e) => setStepsText(e.target.value)}
-          className="mt-1 w-full rounded-lg border border-[#0F292E]/20 bg-white px-3 py-2 text-sm"
+          className="mt-1 w-full rounded-xl border border-[#123B43]/20 bg-white px-3 py-2 text-sm text-[#19343A]"
         />
       </label>
 
-      <label className="flex items-center gap-2 text-xs text-[#0F292E]/80">
+      <label className="flex items-center gap-2 text-xs text-[#6D8185]">
         <input
           type="checkbox"
           checked={simulateStale}
           onChange={(e) => setSimulateStale(e.target.checked)}
-          className="rounded border-[#0F292E]/30 accent-[#0D5C63]"
+          className="rounded border-[#123B43]/30 accent-[#087E83]"
         />
         Test optimistic concurrency (send a stale version number to trigger HTTP 409)
       </label>
@@ -179,14 +179,14 @@ export function PatientEditForm({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-[#0F292E]/20 px-4 py-2 text-xs font-semibold text-[#0F292E] hover:bg-[#F6F8F7]"
+          className="rounded-xl border border-[#123B43]/20 px-4 py-2 text-xs font-semibold text-[#19343A] hover:bg-[#F5F8F7]"
         >
           Cancel
         </button>
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D5C63] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0a4b51] disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-4 py-2 text-xs font-semibold text-white hover:bg-[#066569] disabled:opacity-60"
         >
           <Save className="h-3.5 w-3.5" />
           {saving ? "Saving…" : `Save Profile (v${patient.version})`}

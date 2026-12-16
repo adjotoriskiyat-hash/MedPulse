@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Edit3 } from "lucide-react";
+import { Edit3, ShieldCheck } from "lucide-react";
 import { DEMO_PATIENT_ID, DEMO_PATIENT_PIN } from "@/lib/demo-patient";
 import type { PatientProfile } from "@/lib/types";
 import { PatientEditForm } from "./PatientEditForm";
@@ -93,24 +93,26 @@ export function MedicalVaultTab({
 
   return (
     <section className="space-y-4">
-      <div className="rounded-2xl border border-[#0F292E]/10 bg-white p-5 shadow-xs">
+      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-xl font-bold text-[#0F292E]">{patient.name}</h2>
+              <h2 className="text-xl font-bold text-[#19343A]">{patient.name}</h2>
               <span className="rounded-full bg-[#DC2626] px-2.5 py-0.5 text-xs font-bold text-white">
                 Blood {patient.bloodGroup}
               </span>
-              <span className="rounded-full bg-[#0D5C63]/10 px-2.5 py-0.5 text-xs font-semibold text-[#0D5C63]">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#DCEFEB] px-2.5 py-0.5 text-xs font-semibold text-[#123B43]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#087E83]" />
                 Vault v{patient.version}
               </span>
             </div>
-            <p className="mt-1 text-xs text-[#0F292E]/70">
-              Age {patient.age} · Offline IndexedDB (Dexie) + MongoDB sync
+            <p className="mt-1.5 text-xs text-[#6D8185]">
+              Age {patient.age} · Stored locally in IndexedDB (Dexie) with MongoDB Atlas version sync
               {patient.patientId === DEMO_PATIENT_ID && (
                 <>
                   {" "}
-                  · Demo Clinic Pass PIN: <strong>{DEMO_PATIENT_PIN}</strong>
+                  · Demo Clinic Pass PIN:{" "}
+                  <strong className="text-[#19343A]">{DEMO_PATIENT_PIN}</strong>
                 </>
               )}
             </p>
@@ -120,7 +122,7 @@ export function MedicalVaultTab({
             <button
               type="button"
               onClick={() => setEditing(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#0D5C63]/30 bg-[#F6F8F7] px-3 py-1.5 text-xs font-semibold text-[#0D5C63] hover:bg-[#0D5C63]/10"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#066569]"
             >
               <Edit3 className="h-3.5 w-3.5" />
               Edit Vault
@@ -129,13 +131,13 @@ export function MedicalVaultTab({
         </div>
 
         {statusMessage && (
-          <p className="mt-3 rounded-lg bg-[#0D5C63]/10 px-3 py-2 text-xs font-medium text-[#0D5C63]">
+          <p className="mt-3 rounded-xl bg-[#DCEFEB]/70 px-3.5 py-2 text-xs font-medium text-[#123B43]">
             {statusMessage}
           </p>
         )}
 
         {editing ? (
-          <div className="mt-4 border-t border-[#0F292E]/10 pt-4">
+          <div className="mt-4 border-t border-[#123B43]/10 pt-4">
             <PatientEditForm
               patient={patient}
               saving={saving}

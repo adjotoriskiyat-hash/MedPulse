@@ -31,33 +31,33 @@ export function SmsBypassModal({ patient, onClose }: SmsBypassModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="sms-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F292E]/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#123B43]/60 p-4 backdrop-blur-xs"
     >
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#0F292E]/15 bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#123B43]/15 bg-white p-6 shadow-xl">
         <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-[#0D5C63]/10 p-2 text-[#0D5C63]">
+          <div className="rounded-xl bg-[#DCEFEB] p-2 text-[#087E83]">
             <MessageSquareWarning className="h-5 w-5" />
           </div>
           <div>
-            <h2 id="sms-modal-title" className="text-base font-bold text-[#0F292E]">
+            <h2 id="sms-modal-title" className="text-base font-bold text-[#19343A]">
               Manual SMS-Bypass Preview (Under 160 Characters)
             </h2>
-            <p className="mt-1 text-xs text-[#0F292E]/75">
+            <p className="mt-1 text-xs text-[#6D8185]">
               PulsePass never sends SMS messages automatically in the background.
               Review this compressed summary below, open your device&apos;s messaging
-              app, and tap <strong>Send</strong> yourself.
+              app, and tap <strong className="text-[#19343A]">Send</strong> yourself.
             </p>
           </div>
         </div>
 
-        <div className="mt-4 rounded-xl border border-[#0F292E]/15 bg-[#F6F8F7] p-4">
-          <div className="flex items-center justify-between text-[11px] font-semibold text-[#0F292E]/70">
+        <div className="mt-4 rounded-xl border border-[#123B43]/15 bg-[#F5F8F7] p-4">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-[#6D8185]">
             <span>Recipient: {primaryPhone || "Choose contact in SMS app"}</span>
-            <span className="font-mono text-[#0D5C63]">
+            <span className="font-mono text-[#087E83]">
               {summary.length} / {MAX_SMS_CHARS + 1} chars
             </span>
           </div>
-          <p className="mt-2 font-mono text-xs leading-relaxed text-[#0F292E]">
+          <p className="mt-2 font-mono text-xs leading-relaxed text-[#19343A]">
             {summary}
           </p>
         </div>
@@ -66,21 +66,21 @@ export function SmsBypassModal({ patient, onClose }: SmsBypassModalProps) {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#0F292E]/20 px-3.5 py-2 text-xs font-semibold text-[#0F292E]"
+            className="rounded-xl border border-[#123B43]/20 px-3.5 py-2 text-xs font-semibold text-[#19343A] hover:bg-[#F5F8F7]"
           >
             Close
           </button>
           <button
             type="button"
             onClick={handleCopy}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0D5C63]/30 bg-white px-3.5 py-2 text-xs font-semibold text-[#0D5C63]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#087E83]/40 bg-white px-3.5 py-2 text-xs font-semibold text-[#087E83] hover:bg-[#DCEFEB]/40"
           >
             {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             {copied ? "Copied" : "Copy Text"}
           </button>
           <a
             href={smsHref}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0D5C63] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0a4b51]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-4 py-2 text-xs font-semibold text-white hover:bg-[#066569]"
           >
             <Send className="h-3.5 w-3.5" />
             Launch SMS App to Send Manually

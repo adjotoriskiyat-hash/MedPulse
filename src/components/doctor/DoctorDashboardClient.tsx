@@ -1,80 +1,93 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { AlertTriangle, ArrowLeft } from "lucide-react";
+import { BellRing, ClipboardList, LayoutDashboard } from "lucide-react";
 import { broadcastPulseMessage, subscribePulseMessages } from "@/lib/broadcast";
 import { DEMO_PATIENT_ID } from "@/lib/demo-patient";
-import type { PulseAlertRecord, VitalReading } from "@/lib/types";
+import type {
+  AccessLogEntry,
+  AuditEventRecord,
+  PulseAlertRecord,
+  VitalReading,
+} from "@/lib/types";
+import { AppHeader } from "../AppHeader";
+import { AppShell, type ShellNavItem } from "../AppShell";
 import { SimulationBanner } from "../SimulationBanner";
 import { VitalsChart } from "../simulator/VitalsChart";
 import { AlertCardList } from "./AlertCardList";
+import { DoctorActivityPanel } from "./DoctorActivityPanel";
+import { DoctorKpiStrip } from "./DoctorKpiStrip";
 
 interface DoctorDashboardClientProps {
   patientId?: string;
-  embedded?: boolean;
-  onStorageModeDetected?: (mode: "mongodb" | "memory") => void;
 }
+
+type DoctorSection = "overview" | "alerts" | "activity";
 
 export function DoctorDashboardClient({
   patientId = DEMO_PATIENT_ID,
-  embedded = false,
-  onStorageModeDetected,
 }: DoctorDashboardClientProps) {
+  const [section, setSection] = useState<DoctorSection>("overview");
   const [alerts, setAlerts] = useState<PulseAlertRecord[]>([]);
   const [vitals, setVitals] = useState<VitalReading[]>([]);
-  const [lastRefreshed, setLastRefreshed] = useState<string>("");
+  const [accessLogs, setAccessLogs] = useState<AccessLogEntry[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
+  const [lastRefreshed, setLastRefreshed] = useState("");
+  const [browserOffline, setBrowserOffline] = useState(false);
   const [storageMode, setStorageMode] = useState<"mongodb" | "memory" | null>(null);
+
+  useEffect(() => {
+    setBrowserOffline(!navigator.onLine);
+    const onOnline = () => setBrowserOffline(false);
+    const onOffline = () => setBrowserOffline(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
 
   const pollServer = useCallback(async () => {
     try {
-      const [alertsRes, vitalsRes] = await Promise.all([
-        fetch(`/api/alerts?simulated=true`, { cache: "no-store" }),
-        fetch(
-          `/api/vitals/sync?patientId=${encodeURIComponent(patientId)}&simulated=true`,
-          { cache: "no-store" }
-        ),
+      const [alertsRes, vitalsRes, passRes, auditRes] = await Promise.all([
+        fetch("/api/alerts?simulated=true", { cache: "no-store" }),
+        fetch(`/api/vitals/sync?patientId=${encodeURIComponent(patientId)}&simulated=true`, { cache: "no-store" }),
+        fetch(`/api/clinic-pass?patientId=${encodeURIComponent(patientId)}`, { cache: "no-store" }),
+        fetch(`/api/audit-events?patientId=${encodeURIComponent(patientId)}`, { cache: "no-store" }),
       ]);
       if (alertsRes.ok) {
-        const data = (await alertsRes.json()) as {
-          alerts: PulseAlertRecord[];
-          mode?: "mongodb" | "memory";
-        };
-        if (data.mode) {
-          setStorageMode(data.mode);
-          onStorageModeDetected?.(data.mode);
-        }
+        const data = (await alertsRes.json()) as { alerts: PulseAlertRecord[]; mode?: "mongodb" | "memory" };
+        if (data.mode) setStorageMode(data.mode);
         setAlerts((prev) => {
           const map = new Map<string, PulseAlertRecord>();
           for (const a of prev) map.set(a.alertId, a);
           for (const a of data.alerts) {
             const existing = map.get(a.alertId);
-            if (existing?.status === "ACKNOWLEDGED" && a.status === "ACTIVE") {
-              continue;
-            }
+            if (existing?.status === "ACKNOWLEDGED" && a.status === "ACTIVE") continue;
             map.set(a.alertId, a);
           }
-          return Array.from(map.values()).sort((a, b) =>
-            b.createdAt.localeCompare(a.createdAt)
-          );
+          return Array.from(map.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         });
       }
       if (vitalsRes.ok) {
-        const data = (await vitalsRes.json()) as {
-          vitals: VitalReading[];
-          mode?: "mongodb" | "memory";
-        };
-        if (data.mode) {
-          setStorageMode(data.mode);
-          onStorageModeDetected?.(data.mode);
-        }
+        const data = (await vitalsRes.json()) as { vitals: VitalReading[]; mode?: "mongodb" | "memory" };
+        if (data.mode) setStorageMode(data.mode);
         if (data.vitals.length > 0) setVitals(data.vitals);
+      }
+      if (passRes.ok) {
+        const data = (await passRes.json()) as { accessLogs: AccessLogEntry[] };
+        setAccessLogs(data.accessLogs);
+      }
+      if (auditRes.ok) {
+        const data = (await auditRes.json()) as { events: AuditEventRecord[] };
+        setAuditEvents(data.events);
       }
       setLastRefreshed(new Date().toLocaleTimeString());
     } catch {
       // BroadcastChannel still updates live across local tabs when offline.
     }
-  }, [patientId, onStorageModeDetected]);
+  }, [patientId]);
 
   useEffect(() => {
     void pollServer();
@@ -85,20 +98,12 @@ export function DoctorDashboardClient({
   useEffect(() => {
     return subscribePulseMessages((msg) => {
       if (msg.type === "ALERT_ESCALATED") {
-        setAlerts((prev) => [
-          msg.alert,
-          ...prev.filter((a) => a.alertId !== msg.alert.alertId),
-        ]);
+        setAlerts((prev) => [msg.alert, ...prev.filter((a) => a.alertId !== msg.alert.alertId)]);
       } else if (msg.type === "ALERT_ACKNOWLEDGED") {
         setAlerts((prev) =>
           prev.map((a) =>
             a.alertId === msg.alertId
-              ? {
-                  ...a,
-                  status: "ACKNOWLEDGED",
-                  acknowledgedBy: msg.acknowledgedBy,
-                  acknowledgedAt: msg.acknowledgedAt,
-                }
+              ? { ...a, status: "ACKNOWLEDGED", acknowledgedBy: msg.acknowledgedBy, acknowledgedAt: msg.acknowledgedAt }
               : a
           )
         );
@@ -113,23 +118,16 @@ export function DoctorDashboardClient({
     setAlerts((prev) =>
       prev.map((a) =>
         a.alertId === alertId
-          ? {
-              ...a,
-              status: "ACKNOWLEDGED",
-              acknowledgedBy: "Clinician / Family Responder",
-              acknowledgedAt: now,
-            }
+          ? { ...a, status: "ACKNOWLEDGED", acknowledgedBy: "Clinician / Family Responder", acknowledgedAt: now }
           : a
       )
     );
-
     broadcastPulseMessage({
       type: "ALERT_ACKNOWLEDGED",
       alertId,
       acknowledgedBy: "Clinician / Family Responder",
       acknowledgedAt: now,
     });
-
     await fetch(`/api/alerts/${encodeURIComponent(alertId)}/ack`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -137,50 +135,61 @@ export function DoctorDashboardClient({
     }).catch(() => {});
   };
 
-  return (
-    <section
-      className={embedded ? "space-y-4" : "mx-auto max-w-5xl space-y-5 px-4 py-6"}
-    >
-      {!embedded && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D5C63] hover:underline"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" /> Back to PulsePass Workspace
-          </Link>
-          <div className="flex flex-wrap items-center gap-2">
-            {storageMode === "memory" && (
-              <span
-                role="status"
-                title="MongoDB is currently unreachable; server is using volatile in-memory fallback."
-                className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900"
-              >
-                <AlertTriangle className="h-3 w-3 text-amber-600" />
-                In-Memory Fallback
-              </span>
-            )}
-            <span className="text-xs text-[#0F292E]/65">
-              Polling /api/alerts + BroadcastChannel · Updated {lastRefreshed || "now"}
-            </span>
-          </div>
-        </div>
-      )}
+  const activeAlertsCount = alerts.filter((a) => a.status === "ACTIVE").length;
+  const navItems: ShellNavItem[] = [
+    { id: "overview", label: "Clinical Overview", mobileLabel: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { id: "alerts", label: "Alert Queue", mobileLabel: "Alerts", icon: <BellRing className="h-4 w-4" />, badge: activeAlertsCount > 0 ? String(activeAlertsCount) : undefined, badgeTone: "violet" },
+    { id: "activity", label: "Pass & Audit Activity", mobileLabel: "Activity", icon: <ClipboardList className="h-4 w-4" /> },
+  ];
 
+  return (
+    <AppShell
+      workspace="doctor"
+      navItems={navItems}
+      activeNavId={section}
+      onSelectNav={(id) => setSection(id as DoctorSection)}
+      header={
+        <AppHeader
+          pageTitle="Doctor & Family Dashboard"
+          pageSubtitle={`Live /api/alerts polling + BroadcastChannel · Updated ${lastRefreshed || "now"}`}
+          workspace="doctor"
+          isOffline={browserOffline}
+          networkBlackout={false}
+          queuedVitalsCount={0}
+          syncStatus="Synced"
+          storageMode={storageMode}
+        />
+      }
+    >
       <SimulationBanner subtitle="Doctor / Family Dashboard — Displaying simulated TEST MODE alerts and synced simulated vitals isolated from real clinical history." />
 
-      <AlertCardList
-        alerts={alerts}
-        onRefresh={() => void pollServer()}
-        onAcknowledge={(id) => void handleAcknowledge(id)}
+      <DoctorKpiStrip
+        activeAlertsCount={activeAlertsCount}
+        totalAlertsCount={alerts.length}
+        syncedVitalsCount={vitals.length}
+        browserOffline={browserOffline}
+        storageMode={storageMode}
+        lastRefreshed={lastRefreshed}
       />
 
-      <div className="space-y-2">
-        <h3 className="text-sm font-bold text-[#0F292E]">
-          Synced Simulated Vitals Trend
-        </h3>
-        <VitalsChart vitals={vitals} />
-      </div>
-    </section>
+      {(section === "overview" || section === "alerts") && (
+        <>
+          <AlertCardList alerts={alerts} onRefresh={() => void pollServer()} onAcknowledge={(id) => void handleAcknowledge(id)} />
+          <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#19343A]">Synced Simulated Vitals Trend</h3>
+              <span className="rounded-full bg-[#6D28D9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                TEST MODE
+              </span>
+            </div>
+            <VitalsChart vitals={vitals} />
+          </div>
+        </>
+      )}
+
+      {(section === "overview" || section === "activity") && (
+        <DoctorActivityPanel accessLogs={accessLogs} auditEvents={auditEvents} />
+      )}
+    </AppShell>
   );
 }

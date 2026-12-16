@@ -31,25 +31,26 @@ export function VitalsChart({ vitals }: VitalsChartProps) {
 
   if (data.length === 0) {
     return (
-      <div className="flex h-60 items-center justify-center rounded-xl border border-dashed border-[#0F292E]/20 bg-[#F6F8F7] text-xs text-[#0F292E]/65">
+      <div className="flex h-60 items-center justify-center rounded-xl border border-dashed border-[#123B43]/20 bg-[#F5F8F7] text-xs text-[#6D8185]">
         Waiting for simulated wearable vitals stream…
       </div>
     );
   }
 
   return (
-    <div className="h-64 w-full rounded-xl border border-[#0F292E]/10 bg-white p-3">
+    <div className="h-64 w-full rounded-xl border border-[#123B43]/10 bg-[#F5F8F7]/40 p-2.5">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 16, left: -12, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-          <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#0F292E" }} />
-          <YAxis domain={[40, 210]} tick={{ fontSize: 10, fill: "#0F292E" }} />
+          <CartesianGrid strokeDasharray="3 3" stroke="#DCEFEB" />
+          <XAxis dataKey="time" tick={{ fontSize: 10, fill: "#6D8185" }} />
+          <YAxis domain={[40, 210]} tick={{ fontSize: 10, fill: "#6D8185" }} />
           <Tooltip
             contentStyle={{
               backgroundColor: "#FFFFFF",
-              borderColor: "#CBD5E1",
-              borderRadius: "10px",
+              borderColor: "#DCEFEB",
+              borderRadius: "12px",
               fontSize: "12px",
+              color: "#19343A",
             }}
           />
           <Legend wrapperStyle={{ fontSize: "11px" }} />
@@ -57,7 +58,7 @@ export function VitalsChart({ vitals }: VitalsChartProps) {
             type="monotone"
             dataKey="pulseBpm"
             name="Pulse (BPM)"
-            stroke="#0D5C63"
+            stroke="#087E83"
             strokeWidth={2}
             dot={false}
             isAnimationActive={false}
@@ -84,7 +85,7 @@ export function VitalsChart({ vitals }: VitalsChartProps) {
             type="monotone"
             dataKey="diastolicBp"
             name="Diastolic BP"
-            stroke="#0F292E"
+            stroke="#123B43"
             strokeWidth={1.5}
             strokeDasharray="4 2"
             dot={false}
