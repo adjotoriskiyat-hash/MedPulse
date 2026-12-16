@@ -68,7 +68,7 @@ export function PublicPassViewer({ token }: PublicPassViewerProps) {
 
   return (
     <main className="mx-auto max-w-2xl space-y-5 px-4 py-8">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-xs font-bold tracking-wider uppercase text-[#0D5C63]">
             PulsePass Clinic View · {stageOne.passCode}

@@ -67,6 +67,19 @@ export async function getPendingVitalsLocally(patientId?: string): Promise<Vital
   return filtered.sort((a, b) => a.deviceTimestamp.localeCompare(b.deviceTimestamp));
 }
 
+export async function recoverInterruptedSyncsLocally(): Promise<number> {
+  const db = getOfflineDb();
+  if (!db) return 0;
+  const stuck = await db.vitalsQueue.where("syncStatus").equals("Syncing").toArray();
+  if (stuck.length === 0) return 0;
+  await db.transaction("rw", db.vitalsQueue, async () => {
+    for (const item of stuck) {
+      await db.vitalsQueue.update(item.clientEventId, { syncStatus: "Queued" });
+    }
+  });
+  return stuck.length;
+}
+
 export async function markVitalsSyncStatus(
   clientEventIds: string[],
   status: SyncStatus,

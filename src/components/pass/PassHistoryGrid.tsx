@@ -36,7 +36,7 @@ export function PassHistoryGrid({
             passes.map((p) => (
               <li
                 key={p.passId}
-                className="flex items-center justify-between rounded-lg bg-[#F6F8F7] p-2.5"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F8F7] p-2.5"
               >
                 <div>
                   <p className="font-mono font-bold text-[#0F292E]">{p.passCode}</p>

@@ -74,7 +74,7 @@ export function VaultSummaryGrid({ patient }: VaultSummaryGridProps) {
           {patient.emergencyContacts.map((contact) => (
             <li
               key={`${contact.name}-${contact.phone}`}
-              className="flex items-center justify-between rounded-lg bg-white p-2.5"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-2.5"
             >
               <div>
                 <p className="font-semibold">{contact.name}</p>

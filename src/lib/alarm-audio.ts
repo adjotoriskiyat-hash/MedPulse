@@ -51,13 +51,22 @@ export class PulseAlarmAudio {
 
   private playTwoToneChime(): void {
     if (!this.audioCtx) return;
+    const schedulePair = () => {
+      if (!this.audioCtx || !this.active) return;
+      const now = this.audioCtx.currentTime;
+      this.scheduleTone(587.33, now, 0.22, 0.16); // D5
+      this.scheduleTone(880.0, now + 0.25, 0.3, 0.18); // A5
+    };
+
     if (this.audioCtx.state === "suspended") {
-      void this.audioCtx.resume();
+      void this.audioCtx
+        .resume()
+        .then(schedulePair)
+        .catch(() => {});
+      return;
     }
 
-    const now = this.audioCtx.currentTime;
-    this.scheduleTone(587.33, now, 0.22, 0.16); // D5
-    this.scheduleTone(880.0, now + 0.25, 0.3, 0.18); // A5
+    schedulePair();
   }
 
   private scheduleTone(

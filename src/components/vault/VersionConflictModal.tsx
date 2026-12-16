@@ -27,7 +27,7 @@ export function VersionConflictModal({
       aria-labelledby="conflict-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F292E]/60 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-2xl rounded-2xl border border-[#DC2626]/30 bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DC2626]/30 bg-white p-6 shadow-xl">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-[#DC2626]/10 p-2 text-[#DC2626]">
             <AlertTriangle className="h-6 w-6" />

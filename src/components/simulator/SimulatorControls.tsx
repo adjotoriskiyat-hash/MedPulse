@@ -103,7 +103,7 @@ export function SimulatorControls({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-xl bg-[#F6F8F7] p-3">
           <p className="text-[11px] font-semibold uppercase text-[#0F292E]/65">Pulse</p>
           <p className="mt-1 text-2xl font-extrabold text-[#0F292E]">

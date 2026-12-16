@@ -1,7 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, CloudOff, Database, RefreshCw, Sparkles, Wifi } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  CloudOff,
+  Database,
+  RefreshCw,
+  Sparkles,
+  Wifi,
+} from "lucide-react";
 import type { SyncStatus } from "@/lib/types";
 
 interface AppHeaderProps {
@@ -9,6 +17,7 @@ interface AppHeaderProps {
   networkBlackout: boolean;
   queuedVitalsCount: number;
   syncStatus: SyncStatus;
+  storageMode: "mongodb" | "memory" | null;
   loadingDemo: boolean;
   onLoadDemoPatient: () => void;
   onSyncNow: () => void;
@@ -19,6 +28,7 @@ export function AppHeader({
   networkBlackout,
   queuedVitalsCount,
   syncStatus,
+  storageMode,
   loadingDemo,
   onLoadDemoPatient,
   onSyncNow,
@@ -62,6 +72,17 @@ export function AppHeader({
               </>
             )}
           </span>
+
+          {storageMode === "memory" && !effectiveOffline && (
+            <span
+              role="status"
+              title="MongoDB is unreachable; server is temporarily using volatile in-memory storage."
+              className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+              In-Memory Fallback
+            </span>
+          )}
 
           {queuedVitalsCount > 0 && (
             <button

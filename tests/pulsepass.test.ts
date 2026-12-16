@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import fs from "fs";
+import path from "path";
+import { GET as listAlertsRoute } from "@/app/api/alerts/route";
+import { POST as ackAlertRoute } from "@/app/api/alerts/[id]/ack/route";
 import { PUT as updatePatientRoute } from "@/app/api/patients/route";
 import { POST as syncVitalsRoute } from "@/app/api/vitals/sync/route";
 import { POST as auditOverrideRoute } from "@/app/api/audit-events/route";
@@ -365,6 +369,73 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       const simAlerts = await listPulseAlerts({ isSimulated: true });
       expect(simAlerts.alerts).toHaveLength(1);
       expect(simAlerts.alerts[0].isSimulated).toBe(true);
+    });
+  });
+
+  describe("6. Cross-device alert acknowledgement, Stage 2 record completeness, and offline SW guards", () => {
+    it("acknowledges an escalated simulated alert so /api/alerts polling sees ACKNOWLEDGED", async () => {
+      const demo = createDemoPatient();
+      const { alert } = await createPulseAlert({
+        alertId: "alert-ack-sync-001",
+        patientId: DEMO_PATIENT_ID,
+        patientName: demo.name,
+        triggerReason: "Low SpO2 (86% < 92%)",
+        consecutiveAbnormalCount: 3,
+        latestVital: {
+          pulseBpm: 138,
+          spo2Pct: 86,
+          systolicBp: 132,
+          diastolicBp: 84,
+          deviceTimestamp: new Date().toISOString(),
+        },
+        smartActionPlan: demo.smartActionPlan,
+        isSimulated: true,
+        simulationSessionId: "sim-ack-session",
+      });
+
+      const ackReq = new Request(`http://localhost/api/alerts/${alert.alertId}/ack`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acknowledgedBy: "Clinician / Family Responder" }),
+      });
+      const ackRes = await ackAlertRoute(ackReq, {
+        params: Promise.resolve({ id: alert.alertId }),
+      });
+      expect(ackRes.status).toBe(200);
+
+      const pollReq = new Request(
+        `http://localhost/api/alerts?simulated=true&patientId=${DEMO_PATIENT_ID}`
+      );
+      const pollRes = await listAlertsRoute(pollReq);
+      expect(pollRes.status).toBe(200);
+      const pollData = (await pollRes.json()) as {
+        alerts: Array<{ alertId: string; status: string; acknowledgedBy: string | null }>;
+        mode: string;
+      };
+      const matched = pollData.alerts.find((a) => a.alertId === alert.alertId);
+      expect(matched?.status).toBe("ACKNOWLEDGED");
+      expect(matched?.acknowledgedBy).toBe("Clinician / Family Responder");
+      expect(pollData.mode).toBe("memory");
+    });
+
+    it("includes chronic conditions and emergency contacts in Stage 2 unlock payload", async () => {
+      const { token } = await createClinicPass(DEMO_PATIENT_ID);
+      const unlocked = await unlockStageTwoWithPin(token, DEMO_PATIENT_PIN);
+      expect(unlocked.ok).toBe(true);
+      if (unlocked.ok) {
+        expect(unlocked.data.chronicConditions).toContain("Moderate Persistent Asthma");
+        expect(unlocked.data.emergencyContacts.length).toBeGreaterThan(0);
+      }
+    });
+
+    it("caches /_next/static assets and guards offline fetches in public/sw.js", () => {
+      const swSource = fs.readFileSync(
+        path.join(process.cwd(), "public", "sw.js"),
+        "utf8"
+      );
+      expect(swSource).toContain("CACHE_ASSETS");
+      expect(swSource).toContain("/_next/static/");
+      expect(swSource).toContain(".catch(");
     });
   });
 });

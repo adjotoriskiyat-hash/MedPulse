@@ -20,6 +20,7 @@ export function PulsePassWorkspace() {
   const [patient, setPatient] = useState<PatientProfile | null>(null);
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [networkBlackout, setNetworkBlackout] = useState(false);
+  const [storageMode, setStorageMode] = useState<"mongodb" | "memory" | null>(null);
 
   const {
     browserOffline,
@@ -30,13 +31,24 @@ export function PulsePassWorkspace() {
     refreshQueueCount,
     syncPendingVitals,
     handleVitalEnqueued,
-  } = useVitalsSync(networkBlackout);
+  } = useVitalsSync(networkBlackout, setStorageMode);
 
   useEffect(() => {
     void (async () => {
       const local = await getLatestLocalPatient();
       if (local) setPatient(local);
       await refreshQueueCount();
+      if (navigator.onLine) {
+        try {
+          const res = await fetch("/api/patients", { cache: "no-store" });
+          if (res.ok) {
+            const data = (await res.json()) as { mode?: "mongodb" | "memory" };
+            if (data.mode) setStorageMode(data.mode);
+          }
+        } catch {
+          // Offline or transient network error; local IndexedDB stays authoritative.
+        }
+      }
     })();
   }, [refreshQueueCount]);
 
@@ -51,7 +63,11 @@ export function PulsePassWorkspace() {
           body: JSON.stringify({ loadDemo: true }),
         });
         if (res.ok) {
-          const data = (await res.json()) as { patient: PatientProfile };
+          const data = (await res.json()) as {
+            patient: PatientProfile;
+            mode?: "mongodb" | "memory";
+          };
+          if (data.mode) setStorageMode(data.mode);
           await savePatientLocally(data.patient);
           setPatient(data.patient);
           setLoadingDemo(false);
@@ -81,6 +97,7 @@ export function PulsePassWorkspace() {
         networkBlackout={networkBlackout}
         queuedVitalsCount={queuedCount}
         syncStatus={syncStatus}
+        storageMode={storageMode}
         loadingDemo={loadingDemo}
         onLoadDemoPatient={() => void handleLoadDemoPatient()}
         onSyncNow={() => void syncPendingVitals()}
@@ -131,6 +148,7 @@ export function PulsePassWorkspace() {
               <MedicalVaultTab
                 patient={patient}
                 isOffline={effectiveOffline}
+                onStorageModeDetected={setStorageMode}
                 onPatientUpdated={async (updated) => {
                   await savePatientLocally(updated);
                   setPatient(updated);
@@ -160,6 +178,7 @@ export function PulsePassWorkspace() {
               <DoctorDashboardClient
                 patientId={patient.patientId || DEMO_PATIENT_ID}
                 embedded
+                onStorageModeDetected={setStorageMode}
               />
             )}
           </>

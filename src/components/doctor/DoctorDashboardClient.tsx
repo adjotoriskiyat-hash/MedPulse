@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { broadcastPulseMessage, subscribePulseMessages } from "@/lib/broadcast";
 import { DEMO_PATIENT_ID } from "@/lib/demo-patient";
 import type { PulseAlertRecord, VitalReading } from "@/lib/types";
@@ -13,15 +13,18 @@ import { AlertCardList } from "./AlertCardList";
 interface DoctorDashboardClientProps {
   patientId?: string;
   embedded?: boolean;
+  onStorageModeDetected?: (mode: "mongodb" | "memory") => void;
 }
 
 export function DoctorDashboardClient({
   patientId = DEMO_PATIENT_ID,
   embedded = false,
+  onStorageModeDetected,
 }: DoctorDashboardClientProps) {
   const [alerts, setAlerts] = useState<PulseAlertRecord[]>([]);
   const [vitals, setVitals] = useState<VitalReading[]>([]);
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
+  const [storageMode, setStorageMode] = useState<"mongodb" | "memory" | null>(null);
 
   const pollServer = useCallback(async () => {
     try {
@@ -33,25 +36,45 @@ export function DoctorDashboardClient({
         ),
       ]);
       if (alertsRes.ok) {
-        const data = (await alertsRes.json()) as { alerts: PulseAlertRecord[] };
+        const data = (await alertsRes.json()) as {
+          alerts: PulseAlertRecord[];
+          mode?: "mongodb" | "memory";
+        };
+        if (data.mode) {
+          setStorageMode(data.mode);
+          onStorageModeDetected?.(data.mode);
+        }
         setAlerts((prev) => {
           const map = new Map<string, PulseAlertRecord>();
           for (const a of prev) map.set(a.alertId, a);
-          for (const a of data.alerts) map.set(a.alertId, a);
+          for (const a of data.alerts) {
+            const existing = map.get(a.alertId);
+            if (existing?.status === "ACKNOWLEDGED" && a.status === "ACTIVE") {
+              continue;
+            }
+            map.set(a.alertId, a);
+          }
           return Array.from(map.values()).sort((a, b) =>
             b.createdAt.localeCompare(a.createdAt)
           );
         });
       }
       if (vitalsRes.ok) {
-        const data = (await vitalsRes.json()) as { vitals: VitalReading[] };
+        const data = (await vitalsRes.json()) as {
+          vitals: VitalReading[];
+          mode?: "mongodb" | "memory";
+        };
+        if (data.mode) {
+          setStorageMode(data.mode);
+          onStorageModeDetected?.(data.mode);
+        }
         if (data.vitals.length > 0) setVitals(data.vitals);
       }
       setLastRefreshed(new Date().toLocaleTimeString());
     } catch {
       // BroadcastChannel still updates live across local tabs when offline.
     }
-  }, [patientId]);
+  }, [patientId, onStorageModeDetected]);
 
   useEffect(() => {
     void pollServer();
@@ -119,16 +142,28 @@ export function DoctorDashboardClient({
       className={embedded ? "space-y-4" : "mx-auto max-w-5xl space-y-5 px-4 py-6"}
     >
       {!embedded && (
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0D5C63] hover:underline"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> Back to PulsePass Workspace
           </Link>
-          <span className="text-xs text-[#0F292E]/65">
-            Polling /api/alerts + BroadcastChannel · Updated {lastRefreshed || "now"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {storageMode === "memory" && (
+              <span
+                role="status"
+                title="MongoDB is currently unreachable; server is using volatile in-memory fallback."
+                className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900"
+              >
+                <AlertTriangle className="h-3 w-3 text-amber-600" />
+                In-Memory Fallback
+              </span>
+            )}
+            <span className="text-xs text-[#0F292E]/65">
+              Polling /api/alerts + BroadcastChannel · Updated {lastRefreshed || "now"}
+            </span>
+          </div>
         </div>
       )}
 

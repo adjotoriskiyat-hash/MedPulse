@@ -91,6 +91,14 @@ export function StageTwoRecordPanel({ token }: StageTwoRecordPanelProps) {
         Stage 2 Unlocked — {stageTwo.patientName} (Age {stageTwo.age})
       </h2>
       <div>
+        <h3 className="text-xs font-bold uppercase text-[#0F292E]/70">
+          Chronic Conditions
+        </h3>
+        <p className="mt-1 text-xs font-medium text-[#0F292E]">
+          {stageTwo.chronicConditions.join(", ") || "None documented"}
+        </p>
+      </div>
+      <div>
         <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase text-[#0F292E]/70">
           <Pill className="h-3.5 w-3.5 text-[#0D5C63]" /> Medications
         </h3>
@@ -102,6 +110,26 @@ export function StageTwoRecordPanel({ token }: StageTwoRecordPanelProps) {
           ))}
         </ul>
       </div>
+      {stageTwo.emergencyContacts.length > 0 && (
+        <div>
+          <h3 className="text-xs font-bold uppercase text-[#0F292E]/70">
+            Emergency Contacts
+          </h3>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            {stageTwo.emergencyContacts.map((c) => (
+              <li
+                key={`${c.name}-${c.phone}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F6F8F7] p-2.5"
+              >
+                <span>
+                  <strong>{c.name}</strong> ({c.relation})
+                </span>
+                <span className="font-mono font-semibold text-[#0D5C63]">{c.phone}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div>
         <h3 className="text-xs font-bold uppercase text-[#0F292E]/70">
           Clinical Vitals History (Simulated Test Streams Excluded)

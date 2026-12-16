@@ -33,7 +33,7 @@ export function SmsBypassModal({ patient, onClose }: SmsBypassModalProps) {
       aria-labelledby="sms-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F292E]/60 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-[#0F292E]/15 bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#0F292E]/15 bg-white p-6 shadow-xl">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-[#0D5C63]/10 p-2 text-[#0D5C63]">
             <MessageSquareWarning className="h-5 w-5" />

@@ -1,18 +1,35 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { getPendingVitalsLocally, markVitalsSyncStatus } from "@/lib/db";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  getPendingVitalsLocally,
+  markVitalsSyncStatus,
+  recoverInterruptedSyncsLocally,
+} from "@/lib/db";
 import type { SyncStatus, VitalReading } from "@/lib/types";
 
-export function useVitalsSync(networkBlackout: boolean) {
+export function useVitalsSync(
+  networkBlackout: boolean,
+  onStorageModeDetected?: (mode: "mongodb" | "memory") => void
+) {
   const [browserOffline, setBrowserOffline] = useState(false);
   const [queuedCount, setQueuedCount] = useState(0);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("Synced");
   const [lastSyncNote, setLastSyncNote] = useState<string | null>(null);
 
   const effectiveOffline = browserOffline || networkBlackout;
+  const effectiveOfflineRef = useRef(effectiveOffline);
+  const syncInFlightRef = useRef(false);
+  const resyncRequestedRef = useRef(false);
+
+  useEffect(() => {
+    effectiveOfflineRef.current = effectiveOffline;
+  }, [effectiveOffline]);
 
   const refreshQueueCount = useCallback(async () => {
+    if (!syncInFlightRef.current) {
+      await recoverInterruptedSyncsLocally();
+    }
     const pending = await getPendingVitalsLocally();
     setQueuedCount(pending.length);
     if (pending.length > 0) {
@@ -22,18 +39,24 @@ export function useVitalsSync(networkBlackout: boolean) {
 
   const syncPendingVitals = useCallback(async () => {
     if (browserOffline || networkBlackout) return;
-    const pending = await getPendingVitalsLocally();
-    if (pending.length === 0) {
-      setQueuedCount(0);
-      setSyncStatus("Synced");
+    if (syncInFlightRef.current) {
+      resyncRequestedRef.current = true;
       return;
     }
 
-    const ids = pending.map((v) => v.clientEventId);
-    setSyncStatus("Syncing");
-    await markVitalsSyncStatus(ids, "Syncing");
-
+    syncInFlightRef.current = true;
     try {
+      const pending = await getPendingVitalsLocally();
+      if (pending.length === 0) {
+        setQueuedCount(0);
+        setSyncStatus("Synced");
+        return;
+      }
+
+      const ids = pending.map((v) => v.clientEventId);
+      setSyncStatus("Syncing");
+      await markVitalsSyncStatus(ids, "Syncing");
+
       const response = await fetch("/api/vitals/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -54,6 +77,8 @@ export function useVitalsSync(networkBlackout: boolean) {
 
       if (!response.ok) {
         await markVitalsSyncStatus(ids, "Needs attention", "Server rejected batch");
+        const remaining = await getPendingVitalsLocally();
+        setQueuedCount(remaining.length);
         setSyncStatus("Needs attention");
         return;
       }
@@ -61,18 +86,41 @@ export function useVitalsSync(networkBlackout: boolean) {
       const summary = (await response.json()) as {
         insertedCount: number;
         deduplicatedCount: number;
+        mode?: "mongodb" | "memory";
       };
+      if (summary.mode && onStorageModeDetected) {
+        onStorageModeDetected(summary.mode);
+      }
+
       await markVitalsSyncStatus(ids, "Synced");
-      setQueuedCount(0);
-      setSyncStatus("Synced");
+      const remaining = await getPendingVitalsLocally();
+      setQueuedCount(remaining.length);
+      setSyncStatus(remaining.length > 0 ? "Queued" : "Synced");
       setLastSyncNote(
         `Synced ${summary.insertedCount} new (${summary.deduplicatedCount} deduplicated)`
       );
     } catch {
-      await markVitalsSyncStatus(ids, "Needs attention", "Network failure");
+      const stuck = await recoverInterruptedSyncsLocally();
+      if (stuck > 0) {
+        const pending = await getPendingVitalsLocally();
+        await markVitalsSyncStatus(
+          pending.map((v) => v.clientEventId),
+          "Needs attention",
+          "Network failure"
+        );
+        setQueuedCount(pending.length);
+      }
       setSyncStatus("Needs attention");
+    } finally {
+      syncInFlightRef.current = false;
+      if (resyncRequestedRef.current && !effectiveOfflineRef.current) {
+        resyncRequestedRef.current = false;
+        void syncPendingVitals();
+      } else {
+        resyncRequestedRef.current = false;
+      }
     }
-  }, [browserOffline, networkBlackout]);
+  }, [browserOffline, networkBlackout, onStorageModeDetected]);
 
   useEffect(() => {
     setBrowserOffline(!navigator.onLine);

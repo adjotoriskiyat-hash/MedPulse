@@ -11,12 +11,14 @@ import { VersionConflictModal } from "./VersionConflictModal";
 interface MedicalVaultTabProps {
   patient: PatientProfile;
   isOffline: boolean;
+  onStorageModeDetected?: (mode: "mongodb" | "memory") => void;
   onPatientUpdated: (patient: PatientProfile) => Promise<void>;
 }
 
 export function MedicalVaultTab({
   patient,
   isOffline,
+  onStorageModeDetected,
   onPatientUpdated,
 }: MedicalVaultTabProps) {
   const [editing, setEditing] = useState(false);
@@ -71,7 +73,11 @@ export function MedicalVaultTab({
         return;
       }
 
-      const data = (await response.json()) as { patient: PatientProfile };
+      const data = (await response.json()) as {
+        patient: PatientProfile;
+        mode?: "mongodb" | "memory";
+      };
+      if (data.mode) onStorageModeDetected?.(data.mode);
       await onPatientUpdated(data.patient);
       setConflict(null);
       setEditing(false);
