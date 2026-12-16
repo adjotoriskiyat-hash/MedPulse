@@ -4,6 +4,7 @@ import path from "path";
 import { GET as listAlertsRoute } from "@/app/api/alerts/route";
 import { POST as ackAlertRoute } from "@/app/api/alerts/[id]/ack/route";
 import {
+  DELETE as deletePatientRoute,
   GET as listPatientsRoute,
   POST as createPatientRoute,
   PUT as updatePatientRoute,
@@ -1142,6 +1143,42 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       // Built-in demo presets are excluded from the custom profiles list
       expect(merged.some((p) => p.patientId === DEMO_PATIENT_ID)).toBe(false);
       expect(merged.some((p) => p.patientId === DEMO_TUNDE_ID)).toBe(false);
+
+      // Dismissed IDs filter out offline-removed profiles until server delete completes
+      const afterDismiss = mergeCustomProfiles(
+        [localOnly],
+        listData.patients,
+        new Set([custom1.patientId])
+      );
+      expect(afterDismiss.some((p) => p.patientId === custom1.patientId)).toBe(false);
+
+      // DELETE /api/patients deletes custom profiles so they do not resurrect on reload, while protecting demo presets
+      const deletePresetRes = await deletePatientRoute(
+        new Request(`http://localhost/api/patients?patientId=${DEMO_PATIENT_ID}`, {
+          method: "DELETE",
+        })
+      );
+      expect(deletePresetRes.status).toBe(400);
+
+      const deleteCustomRes = await deletePatientRoute(
+        new Request(
+          `http://localhost/api/patients?patientId=${encodeURIComponent(custom1.patientId)}`,
+          { method: "DELETE" }
+        )
+      );
+      expect(deleteCustomRes.status).toBe(200);
+      const deleteBody = (await deleteCustomRes.json()) as { deleted: boolean };
+      expect(deleteBody.deleted).toBe(true);
+
+      const listAfterDeleteRes = await listPatientsRoute(
+        new Request("http://localhost/api/patients?list=true")
+      );
+      const listAfterDelete = (await listAfterDeleteRes.json()) as {
+        patients: typeof custom1[];
+      };
+      expect(
+        listAfterDelete.patients.some((p) => p.patientId === custom1.patientId)
+      ).toBe(false);
     });
   });
 });

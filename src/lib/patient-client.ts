@@ -99,18 +99,53 @@ export function validateAndBuildCustomPatient(
   };
 }
 
+const DISMISSED_CUSTOM_IDS_KEY = "pulsepass_dismissed_custom_ids";
+
+function readDismissedCustomIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_CUSTOM_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? new Set(parsed.filter((x): x is string => typeof x === "string"))
+      : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDismissedCustomIds(ids: Set<string>): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      DISMISSED_CUSTOM_IDS_KEY,
+      JSON.stringify(Array.from(ids))
+    );
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
 /**
  * Merges local Dexie and online server custom patient profiles, excluding built-in
- * demo presets and sorting by most recently updated first.
+ * demo presets and dismissed IDs, and sorting by most recently updated first.
  */
 export function mergeCustomProfiles(
   localProfiles: PatientProfile[],
-  serverProfiles: PatientProfile[]
+  serverProfiles: PatientProfile[],
+  dismissedIds: Set<string> = new Set()
 ): PatientProfile[] {
   const byId = new Map<string, PatientProfile>();
 
   const consider = (profile: PatientProfile) => {
-    if (!profile?.patientId || isDemoPatientId(profile.patientId)) return;
+    if (
+      !profile?.patientId ||
+      isDemoPatientId(profile.patientId) ||
+      dismissedIds.has(profile.patientId)
+    ) {
+      return;
+    }
     const existing = byId.get(profile.patientId);
     if (!existing) {
       byId.set(profile.patientId, profile);
@@ -137,6 +172,7 @@ export async function listSavedCustomProfilesClient(
   effectiveOffline: boolean,
   onStorageModeDetected?: (mode: "mongodb" | "memory") => void
 ): Promise<PatientProfile[]> {
+  const dismissed = readDismissedCustomIds();
   let localAll: PatientProfile[] = [];
   const db = getOfflineDb();
   if (db) {
@@ -160,13 +196,25 @@ export async function listSavedCustomProfilesClient(
           onStorageModeDetected(data.mode);
         }
         serverAll = data.patients ?? [];
+
+        // Replay pending offline deletions against the server so removed profiles stay gone.
+        if (dismissed.size > 0) {
+          for (const p of serverAll) {
+            if (dismissed.has(p.patientId)) {
+              await fetch(
+                `/api/patients?patientId=${encodeURIComponent(p.patientId)}`,
+                { method: "DELETE" }
+              ).catch(() => {});
+            }
+          }
+        }
       }
     } catch {
       // Offline or transient network error; local Dexie list remains authoritative.
     }
   }
 
-  const merged = mergeCustomProfiles(localAll, serverAll);
+  const merged = mergeCustomProfiles(localAll, serverAll, dismissed);
   if (db) {
     const localIds = new Set(localAll.map((p) => p.patientId));
     for (const profile of merged) {
@@ -179,12 +227,34 @@ export async function listSavedCustomProfilesClient(
 }
 
 export async function removeLocalCustomProfileClient(
-  patientId: string
+  patientId: string,
+  effectiveOffline = false
 ): Promise<void> {
   if (!patientId || isDemoPatientId(patientId)) return;
+
+  const dismissed = readDismissedCustomIds();
+  dismissed.add(patientId);
+  writeDismissedCustomIds(dismissed);
+
   const db = getOfflineDb();
-  if (!db) return;
-  await db.patients.delete(patientId);
+  if (db) {
+    await db.patients.delete(patientId).catch(() => {});
+  }
+
+  if (!effectiveOffline) {
+    try {
+      const res = await fetch(
+        `/api/patients?patientId=${encodeURIComponent(patientId)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        dismissed.delete(patientId);
+        writeDismissedCustomIds(dismissed);
+      }
+    } catch {
+      // Kept in dismissed IDs so it will not resurrect and retries on next online load.
+    }
+  }
 }
 
 export interface PatientPersistenceResult {

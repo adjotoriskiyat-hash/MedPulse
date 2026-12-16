@@ -1,4 +1,4 @@
-import { DEMO_PATIENT_PIN } from "../demo-patient";
+import { DEMO_PATIENT_PIN, isDemoPatientId } from "../demo-patient";
 import { PatientModel, type PatientDocument } from "../models";
 import { connectToDatabase } from "../mongodb";
 import { hashPin } from "../security";
@@ -214,4 +214,21 @@ export async function updatePatientWithOptimisticConcurrency(
   };
   store.patients.set(input.patientId, nextDoc);
   return { ok: true, patient: toPublicPatient(nextDoc), mode: "memory" };
+}
+
+export async function deleteCustomPatientById(
+  patientId: string
+): Promise<{ deleted: boolean; mode: "mongodb" | "memory" }> {
+  if (!patientId || isDemoPatientId(patientId)) {
+    return { deleted: false, mode: "memory" };
+  }
+
+  const dbStatus = await connectToDatabase();
+  if (dbStatus.connected) {
+    const res = await PatientModel.deleteOne({ patientId });
+    return { deleted: res.deletedCount > 0, mode: "mongodb" };
+  }
+
+  const deleted = getMemoryStore().patients.delete(patientId);
+  return { deleted, mode: "memory" };
 }

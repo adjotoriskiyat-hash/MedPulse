@@ -32,11 +32,14 @@ export function useCustomProfiles(
     setCustomProfiles((prev) => mergeCustomProfiles([profile], prev));
   }, []);
 
-  const removeCustomProfile = useCallback(async (patientId: string) => {
-    if (isDemoPatientId(patientId)) return;
-    await removeLocalCustomProfileClient(patientId);
-    setCustomProfiles((prev) => prev.filter((p) => p.patientId !== patientId));
-  }, []);
+  const removeCustomProfile = useCallback(
+    async (patientId: string) => {
+      if (isDemoPatientId(patientId)) return;
+      await removeLocalCustomProfileClient(patientId, effectiveOffline);
+      setCustomProfiles((prev) => prev.filter((p) => p.patientId !== patientId));
+    },
+    [effectiveOffline]
+  );
 
   return {
     customProfiles,

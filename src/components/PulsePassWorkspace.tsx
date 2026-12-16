@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, FileHeart, LayoutDashboard, QrCode, ShieldAlert } from "lucide-react";
 import { useCustomProfiles } from "@/hooks/useCustomProfiles";
 import { useVitalsSync } from "@/hooks/useVitalsSync";
+import { getSharedAlarmAudio } from "@/lib/alarm-audio";
 import { hasActiveServerSimulatedAlert, loadPersistedAlarm } from "@/lib/alarm-storage";
 import { getLatestLocalPatient, savePatientLocally } from "@/lib/db";
 import { createCustomPatientClient, loadDemoPresetClient } from "@/lib/patient-client";
@@ -76,6 +77,7 @@ export function PulsePassWorkspace() {
   }, []);
 
   const activatePatient = useCallback(async (next: PatientProfile) => {
+    getSharedAlarmAudio().stop();
     const stamped = { ...next, updatedAt: new Date().toISOString() };
     await savePatientLocally(stamped);
     upsertCustomProfile(stamped);

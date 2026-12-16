@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { createDemoPatientById } from "@/lib/demo-patient";
+import { createDemoPatientById, isDemoPatientId } from "@/lib/demo-patient";
 import {
   createOrSeedPatient,
+  deleteCustomPatientById,
   getPatientById,
   listPatients,
   updatePatientWithOptimisticConcurrency,
@@ -116,6 +117,34 @@ export async function PUT(request: Request) {
     console.error("PUT /api/patients failed:", error);
     return NextResponse.json(
       { error: "Unable to update patient profile." },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const patientId = searchParams.get("patientId")?.trim() ?? "";
+    if (!patientId) {
+      return NextResponse.json(
+        { error: "patientId query parameter is required." },
+        { status: 400 }
+      );
+    }
+    if (isDemoPatientId(patientId)) {
+      return NextResponse.json(
+        { error: "Built-in demo profiles cannot be deleted." },
+        { status: 400 }
+      );
+    }
+
+    const { deleted, mode } = await deleteCustomPatientById(patientId);
+    return NextResponse.json({ deleted, patientId, mode });
+  } catch (error) {
+    console.error("DELETE /api/patients failed:", error);
+    return NextResponse.json(
+      { error: "Unable to delete custom patient profile." },
       { status: 500 }
     );
   }

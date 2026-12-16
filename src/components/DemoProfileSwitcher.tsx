@@ -76,7 +76,7 @@ export function DemoProfileSwitcher({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 z-40 mt-2 max-h-[75vh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-[#DCE6E4] bg-white p-2 shadow-lg"
+          className="fixed inset-x-4 top-20 z-40 max-h-[75vh] overflow-y-auto rounded-xl border border-[#DCE6E4] bg-white p-2 shadow-lg sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-80"
         >
           <p className="px-2.5 py-1.5 text-[11px] font-bold tracking-wide text-[#6D8185] uppercase">
             Built-in Demo Profiles
