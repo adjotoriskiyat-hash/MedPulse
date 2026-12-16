@@ -21,7 +21,7 @@ export function DoctorKpiStrip({
 }: DoctorKpiStripProps) {
   return (
     <div className="grid gap-3 sm:grid-cols-3">
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-4 shadow-xs">
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-4 shadow-xs">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-[#6D8185]">
           <BellRing className="h-4 w-4 text-[#6D28D9]" /> Active Alerts
         </p>
@@ -37,9 +37,9 @@ export function DoctorKpiStrip({
         </p>
       </div>
 
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-4 shadow-xs">
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-4 shadow-xs">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-[#6D8185]">
-          <Activity className="h-4 w-4 text-[#087E83]" /> Synced Vitals (TEST MODE)
+          <Activity className="h-4 w-4 text-[#087E83]" /> Synced Vitals (TEST)
         </p>
         <p className="mt-1.5 text-2xl font-extrabold text-[#19343A]">
           {syncedVitalsCount}
@@ -49,9 +49,9 @@ export function DoctorKpiStrip({
         </p>
       </div>
 
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-4 shadow-xs">
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-4 shadow-xs">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-[#6D8185]">
-          <Wifi className="h-4 w-4 text-[#087E83]" /> Connection Mode
+          <Wifi className="h-4 w-4 text-[#087E83]" /> Connection Status
         </p>
         <p className="mt-1.5 text-base font-bold text-[#19343A]">
           {browserOffline

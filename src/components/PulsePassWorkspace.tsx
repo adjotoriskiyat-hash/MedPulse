@@ -19,11 +19,11 @@ import { MedicalVaultTab } from "./vault/MedicalVaultTab";
 type TabId = "overview" | "vault" | "drugs" | "pass" | "simulator";
 
 const TAB_META: Record<TabId, { title: string; subtitle: string }> = {
-  overview: { title: "Overview", subtitle: "Clinical readiness, sync state, and recent activity" },
+  overview: { title: "Overview", subtitle: "Health readiness, latest vitals, and recent activity" },
   vault: { title: "Medical Vault", subtitle: "Offline-first patient record with HTTP 409 concurrency protection" },
-  drugs: { title: "Drug Safety Guard", subtitle: "Offline allergy & condition screening with OpenFDA enrichment" },
-  pass: { title: "Medical Pass & SMS", subtitle: "15-minute zero-PHI QR Clinic Pass and manual SMS-bypass" },
+  drugs: { title: "Drug Safety", subtitle: "Offline allergy & condition screening with OpenFDA enrichment" },
   simulator: { title: "PulseGuard", subtitle: "Simulated wearable monitoring, continuous chime, and offline queue" },
+  pass: { title: "Medical Pass", subtitle: "15-minute zero-PHI QR Clinic Pass and manual SMS-bypass" },
 };
 
 export function PulsePassWorkspace() {
@@ -96,9 +96,9 @@ export function PulsePassWorkspace() {
   const navItems: ShellNavItem[] = [
     { id: "overview", label: "Overview", mobileLabel: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
     { id: "vault", label: "Medical Vault", mobileLabel: "Vault", icon: <FileHeart className="h-4 w-4" /> },
-    { id: "drugs", label: "Drug Safety Guard", mobileLabel: "Drugs", icon: <ShieldAlert className="h-4 w-4" /> },
-    { id: "pass", label: "Medical Pass & SMS", mobileLabel: "Pass", icon: <QrCode className="h-4 w-4" /> },
-    { id: "simulator", label: "PulseGuard", mobileLabel: "Guard", icon: <Activity className="h-4 w-4" />, badge: alarmStage !== "IDLE" ? "ALARM" : undefined, badgeTone: "violet" },
+    { id: "drugs", label: "Drug Safety", mobileLabel: "Drugs", icon: <ShieldAlert className="h-4 w-4" /> },
+    { id: "simulator", label: "PulseGuard", mobileLabel: "Pulse", icon: <Activity className="h-4 w-4" />, badge: alarmStage !== "IDLE" ? "ALARM" : undefined, badgeTone: "violet" },
+    { id: "pass", label: "Medical Pass", mobileLabel: "Pass", icon: <QrCode className="h-4 w-4" /> },
   ];
 
   const meta = patient ? TAB_META[activeTab] : { title: "PulsePass", subtitle: "Offline-first clinical vault & wearable safety guard" };

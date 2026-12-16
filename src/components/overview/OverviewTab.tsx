@@ -16,6 +16,7 @@ import type {
 import type { AlarmStage } from "../simulator/AlarmBanner";
 import { OverviewActivityCard } from "./OverviewActivityCard";
 import { OverviewQuickActions } from "./OverviewQuickActions";
+import { OverviewVitalsRow } from "./OverviewVitalsRow";
 
 interface OverviewTabProps {
   patient: PatientProfile;
@@ -80,6 +81,7 @@ export function OverviewTab({
   }, [patient.patientId, effectiveOffline]);
 
   const latestVital = liveVital ?? storedVital;
+  const firstName = patient.name.trim().split(/\s+/)[0] || patient.name;
   const readinessChecks = [
     patient.allergies.length > 0,
     patient.medications.length > 0,
@@ -93,20 +95,29 @@ export function OverviewTab({
 
   return (
     <section className="space-y-5">
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h2 className="text-2xl font-bold tracking-tight text-[#19343A]">
+          Good morning, {firstName}
+        </h2>
+        <p className="mt-1 text-xs text-[#6D8185]">
+          {patient.name} · Age {patient.age} · Blood Group{" "}
+          <strong className="text-[#DC2626]">{patient.bloodGroup}</strong> · Vault v{patient.version}
+          {patient.patientId === DEMO_PATIENT_ID && (
+            <> · Demo Pass PIN: <strong className="text-[#19343A]">{DEMO_PATIENT_PIN}</strong></>
+          )}
+        </p>
+      </div>
+
+      <OverviewVitalsRow latestVital={latestVital} />
+
+      {/* Your Health Information Readiness & Offline Sync Card */}
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#087E83]">
-              Patient Readiness Summary
-            </p>
-            <h2 className="mt-1 text-xl font-bold text-[#19343A]">
-              Welcome back, {patient.name}
-            </h2>
+            <h3 className="text-sm font-bold text-[#19343A]">Your health information</h3>
             <p className="mt-1 text-xs text-[#6D8185]">
-              Age {patient.age} · Blood Group <strong className="text-[#DC2626]">{patient.bloodGroup}</strong> · Vault v{patient.version}
-              {patient.patientId === DEMO_PATIENT_ID && (
-                <> · Demo Pass PIN: <strong className="text-[#19343A]">{DEMO_PATIENT_PIN}</strong></>
-              )}
+              {patient.allergies.length} documented allergies · {patient.medications.length} active medications ·{" "}
+              {patient.emergencyContacts.length} emergency contacts · Saved locally for offline emergencies.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -114,65 +125,30 @@ export function OverviewTab({
               <CheckCircle2 className="h-3.5 w-3.5 text-[#087E83]" />
               Vault Ready ({readinessPct}%)
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F8F7] px-3 py-1 text-xs font-medium text-[#6D8185]">
-              <Clock className="h-3.5 w-3.5" />
-              {effectiveOffline ? `Offline · ${queuedCount} queued` : lastSyncNote ?? `Sync: ${syncStatus}`}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-[#19343A]">Latest Vital Snapshot</h3>
-            {latestVital?.isSimulated && (
-              <span className="rounded-full bg-[#6D28D9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
-                TEST MODE
-              </span>
-            )}
-          </div>
-          {latestVital ? (
-            <div className="mt-4 grid grid-cols-3 gap-2.5">
-              <div className="rounded-xl bg-[#F5F8F7] p-3">
-                <p className="text-[11px] font-medium text-[#6D8185]">Pulse</p>
-                <p className="mt-0.5 text-lg font-bold text-[#19343A]">{latestVital.pulseBpm} <span className="text-[11px] font-normal text-[#6D8185]">BPM</span></p>
-              </div>
-              <div className="rounded-xl bg-[#F5F8F7] p-3">
-                <p className="text-[11px] font-medium text-[#6D8185]">SpO2</p>
-                <p className={`mt-0.5 text-lg font-bold ${latestVital.spo2Pct < 92 ? "text-[#DC2626]" : "text-[#19343A]"}`}>{latestVital.spo2Pct}%</p>
-              </div>
-              <div className="rounded-xl bg-[#F5F8F7] p-3">
-                <p className="text-[11px] font-medium text-[#6D8185]">Blood Pressure</p>
-                <p className="mt-0.5 text-lg font-bold text-[#19343A]">{latestVital.systolicBp}/{latestVital.diastolicBp}</p>
-              </div>
-            </div>
-          ) : (
-            <p className="mt-3 text-xs text-[#6D8185]">
-              No vital readings recorded yet. Open PulseGuard to start a simulated stream.
-            </p>
-          )}
-        </div>
-
-        <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-[#19343A]">Alert &amp; Escalation Status</h3>
-            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${hasActiveAlert ? "bg-[#6D28D9] text-white" : "bg-[#DCFCE7] text-[#15803D]"}`}>
+            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${hasActiveAlert ? "bg-[#6D28D9] text-white" : "bg-[#DCFCE7] text-[#15803D]"}`}>
               <BellRing className="h-3 w-3" />
-              {hasActiveAlert ? "TEST MODE Alert Active" : "All Clear"}
+              {hasActiveAlert ? "TEST MODE Alert Active" : "No Active Alerts"}
             </span>
           </div>
-          <p className="mt-3 text-xs leading-relaxed text-[#6D8185]">
-            {hasActiveAlert
-              ? "A simulated abnormal streak or escalated alert is currently active. Open PulseGuard or Doctor View to acknowledge and silence the alarm."
-              : "No active emergency escalations. PulseGuard monitors 3 consecutive abnormal readings before triggering the 15-second grace chime."}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => onNavigate("simulator")} className="rounded-lg bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#066569]">
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE6E4] pt-3 text-xs">
+          <span className="inline-flex items-center gap-1.5 text-[#6D8185]">
+            <Clock className="h-3.5 w-3.5" />
+            {effectiveOffline ? `Offline Mode · ${queuedCount} vital logs queued in Dexie` : lastSyncNote ?? `Sync status: ${syncStatus}`}
+          </span>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate("simulator")}
+              className="rounded-lg bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#06686C]"
+            >
               Open PulseGuard
             </button>
-            <Link href="/doctor" className="rounded-lg border border-[#123B43]/20 bg-[#F5F8F7] px-3 py-1.5 text-xs font-semibold text-[#123B43] hover:bg-[#DCEFEB]">
-              Open Doctor View
+            <Link
+              href="/doctor"
+              className="rounded-lg bg-[#123B43] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#19343A]"
+            >
+              Switch to Doctor View
             </Link>
           </div>
         </div>
@@ -180,10 +156,7 @@ export function OverviewTab({
 
       <OverviewQuickActions onNavigate={onNavigate} />
 
-      <OverviewActivityCard
-        recentLogs={recentLogs}
-        recentAudits={recentAudits}
-      />
+      <OverviewActivityCard recentLogs={recentLogs} recentAudits={recentAudits} />
     </section>
   );
 }

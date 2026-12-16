@@ -4,12 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BellRing, ClipboardList, LayoutDashboard } from "lucide-react";
 import { broadcastPulseMessage, subscribePulseMessages } from "@/lib/broadcast";
 import { DEMO_PATIENT_ID } from "@/lib/demo-patient";
-import type {
-  AccessLogEntry,
-  AuditEventRecord,
-  PulseAlertRecord,
-  VitalReading,
-} from "@/lib/types";
+import type { AccessLogEntry, AuditEventRecord, PulseAlertRecord, VitalReading } from "@/lib/types";
 import { AppHeader } from "../AppHeader";
 import { AppShell, type ShellNavItem } from "../AppShell";
 import { SimulationBanner } from "../SimulationBanner";
@@ -17,6 +12,7 @@ import { VitalsChart } from "../simulator/VitalsChart";
 import { AlertCardList } from "./AlertCardList";
 import { DoctorActivityPanel } from "./DoctorActivityPanel";
 import { DoctorKpiStrip } from "./DoctorKpiStrip";
+import { VitalMetricsStrip } from "../simulator/VitalMetricsStrip";
 
 interface DoctorDashboardClientProps {
   patientId?: string;
@@ -115,23 +111,15 @@ export function DoctorDashboardClient({
 
   const handleAcknowledge = async (alertId: string) => {
     const now = new Date().toISOString();
+    const actor = "Clinician / Family Responder";
     setAlerts((prev) =>
-      prev.map((a) =>
-        a.alertId === alertId
-          ? { ...a, status: "ACKNOWLEDGED", acknowledgedBy: "Clinician / Family Responder", acknowledgedAt: now }
-          : a
-      )
+      prev.map((a) => (a.alertId === alertId ? { ...a, status: "ACKNOWLEDGED", acknowledgedBy: actor, acknowledgedAt: now } : a))
     );
-    broadcastPulseMessage({
-      type: "ALERT_ACKNOWLEDGED",
-      alertId,
-      acknowledgedBy: "Clinician / Family Responder",
-      acknowledgedAt: now,
-    });
+    broadcastPulseMessage({ type: "ALERT_ACKNOWLEDGED", alertId, acknowledgedBy: actor, acknowledgedAt: now });
     await fetch(`/api/alerts/${encodeURIComponent(alertId)}/ack`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ acknowledgedBy: "Clinician / Family Responder" }),
+      body: JSON.stringify({ acknowledgedBy: actor }),
     }).catch(() => {});
   };
 
@@ -175,9 +163,13 @@ export function DoctorDashboardClient({
       {(section === "overview" || section === "alerts") && (
         <>
           <AlertCardList alerts={alerts} onRefresh={() => void pollServer()} onAcknowledge={(id) => void handleAcknowledge(id)} />
-          <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
+          <VitalMetricsStrip
+            latestVital={vitals[vitals.length - 1] ?? null}
+            abnormalStreak={activeAlertsCount > 0 ? 3 : 0}
+          />
+          <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#19343A]">Synced Simulated Vitals Trend</h3>
+              <h3 className="text-sm font-bold text-[#19343A]">Synced Simulated Vital Trends</h3>
               <span className="rounded-full bg-[#6D28D9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
                 TEST MODE
               </span>

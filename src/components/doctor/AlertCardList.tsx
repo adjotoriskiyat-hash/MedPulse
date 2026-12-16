@@ -17,11 +17,11 @@ export function AlertCardList({
   const activeCount = alerts.filter((a) => a.status === "ACTIVE").length;
 
   return (
-    <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
+    <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2 className="text-base font-bold text-[#19343A]">
-            Active Emergency Alert Queue
+            Priority Alert Queue
           </h2>
           {activeCount > 0 && (
             <span className="rounded-full bg-[#6D28D9] px-2.5 py-0.5 text-[11px] font-bold text-white">

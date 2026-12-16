@@ -87,7 +87,7 @@ export function DrugSafetyTab({ patient, isOffline }: DrugSafetyTabProps) {
 
   return (
     <section className="space-y-5">
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="text-lg font-bold text-[#19343A]">Medication Conflict Screening</h2>
@@ -122,9 +122,9 @@ export function DrugSafetyTab({ patient, isOffline }: DrugSafetyTabProps) {
           <button
             type="submit"
             disabled={checking || !query.trim()}
-            className="rounded-xl bg-[#087E83] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#066569] disabled:opacity-60"
+            className="rounded-xl bg-[#087E83] px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[#06686C] disabled:opacity-60"
           >
-            {checking ? "Checking…" : "Check Safety"}
+            {checking ? "Checking…" : "Check Medication"}
           </button>
         </form>
 
@@ -152,7 +152,7 @@ export function DrugSafetyTab({ patient, isOffline }: DrugSafetyTabProps) {
         )}
       </div>
 
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
         <div className="flex items-center justify-between">
           <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#19343A]">
             <ShieldCheck className="h-4 w-4 text-[#087E83]" />

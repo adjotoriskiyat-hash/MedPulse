@@ -24,9 +24,9 @@ export function PassHistoryGrid({
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-[#19343A]">Issued Passes</h3>
+          <h3 className="text-sm font-bold text-[#19343A]">Recent Passes</h3>
           <button
             type="button"
             onClick={onRefresh}
@@ -72,8 +72,8 @@ export function PassHistoryGrid({
         </ul>
       </div>
 
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
-        <h3 className="text-sm font-bold text-[#19343A]">Pass Access History</h3>
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
+        <h3 className="text-sm font-bold text-[#19343A]">Access History</h3>
         <ul className="mt-3 space-y-2 text-xs">
           {accessLogs.length === 0 ? (
             <li className="rounded-xl bg-[#F5F8F7] p-3 text-[#6D8185]">

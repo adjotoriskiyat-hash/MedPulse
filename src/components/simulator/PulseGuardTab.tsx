@@ -8,6 +8,7 @@ import type { PatientProfile, SyncStatus, VitalReading } from "@/lib/types";
 import { SimulationBanner } from "../SimulationBanner";
 import { AlarmBanner, type AlarmStage } from "./AlarmBanner";
 import { SimulatorControls } from "./SimulatorControls";
+import { VitalMetricsStrip } from "./VitalMetricsStrip";
 import { VitalsChart } from "./VitalsChart";
 
 interface PulseGuardTabProps {
@@ -47,6 +48,49 @@ export function PulseGuardTab({
     <section className="space-y-5">
       <SimulationBanner sessionId={sim.sessionId} />
 
+      <VitalMetricsStrip
+        latestVital={latestVital}
+        abnormalStreak={sim.abnormalStreak}
+      />
+
+      {/* Middle 2-Column Grid: Vital Trends (Left) + Scenario Simulator & Offline Queue (Right) */}
+      <div className="grid gap-4 lg:grid-cols-[1.35fr_1fr]">
+        <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#19343A]">Vital trends</h3>
+              <p className="text-xs text-[#6D8185]">
+                Updates every 2s · Isolated{" "}
+                <span className="font-mono text-[#6D28D9]">isSimulated: true</span>
+              </p>
+            </div>
+            <Link
+              href="/doctor"
+              target="_blank"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#123B43] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#19343A]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Doctor Dashboard
+            </Link>
+          </div>
+          <VitalsChart vitals={sim.vitals} />
+        </div>
+
+        <SimulatorControls
+          preset={sim.preset}
+          running={sim.running}
+          networkBlackout={networkBlackout}
+          queuedCount={queuedCount}
+          syncStatus={syncStatus}
+          lastSyncNote={lastSyncNote}
+          onSelectPreset={sim.selectPreset}
+          onToggleRunning={sim.toggleRunning}
+          onToggleBlackout={onToggleBlackout}
+          onRetrySync={() => void onTriggerSync()}
+        />
+      </div>
+
+      {/* Prominent Simulated Warning / Continuous Alarm Banner + Action Plan + Contacts */}
       <AlarmBanner
         stage={sim.alarmStage}
         countdownSeconds={sim.countdown}
@@ -56,41 +100,6 @@ export function PulseGuardTab({
         onUserOkay={() => void sim.acknowledge("Patient (I'm Okay)")}
         onHelpArrived={() => void sim.acknowledge("Responder (Help Has Arrived)")}
       />
-
-      <SimulatorControls
-        preset={sim.preset}
-        running={sim.running}
-        networkBlackout={networkBlackout}
-        abnormalStreak={sim.abnormalStreak}
-        latestVital={latestVital}
-        queuedCount={queuedCount}
-        syncStatus={syncStatus}
-        lastSyncNote={lastSyncNote}
-        onSelectPreset={sim.selectPreset}
-        onToggleRunning={sim.toggleRunning}
-        onToggleBlackout={onToggleBlackout}
-        onRetrySync={() => void onTriggerSync()}
-      />
-
-      <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-[#19343A]">Live Telemetry Trend</h3>
-            <p className="text-xs text-[#6D8185]">
-              Updates every 2 seconds · Tagged <span className="font-mono text-[#6D28D9]">isSimulated: true</span>
-            </p>
-          </div>
-          <Link
-            href="/doctor"
-            target="_blank"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#123B43]/20 bg-[#F5F8F7] px-3 py-1.5 text-xs font-semibold text-[#123B43] hover:bg-[#DCEFEB]"
-          >
-            <ExternalLink className="h-3.5 w-3.5 text-[#087E83]" />
-            Open Doctor Dashboard (New Tab)
-          </Link>
-        </div>
-        <VitalsChart vitals={sim.vitals} />
-      </div>
     </section>
   );
 }

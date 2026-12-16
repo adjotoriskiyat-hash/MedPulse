@@ -1,22 +1,10 @@
 @import "tailwindcss";
 
-:root {
-  --bg-clinical: #f5f8f7;
-  --surface-white: #ffffff;
-  --deep-atlantic: #123b43;
-  --medical-teal: #087e83;
-  --soft-mint: #dcefeb;
-  --text-dark: #19343a;
-  --text-muted: #6d8185;
-  --danger-red: #dc2626;
-  --sim-violet: #6d28d9;
-}
-
 @layer base {
   html,
   body {
-    background-color: var(--bg-clinical);
-    color: var(--text-dark);
+    background-color: #f5f8f7;
+    color: #19343a;
     font-family:
       "Inter",
       -apple-system,
@@ -33,7 +21,7 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid var(--medical-teal);
+    outline: 2px solid #087e83;
     outline-offset: 2px;
   }
 }

@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import {
-  Activity,
   AlertTriangle,
   CloudOff,
   Database,
+  Plus,
   RefreshCw,
   Sparkles,
   Stethoscope,
@@ -44,11 +44,11 @@ export function AppHeader({
   const effectiveOffline = isOffline || networkBlackout;
 
   return (
-    <header className="sticky top-0 z-20 border-b border-[#123B43]/10 bg-white/95 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-[#DCE6E4] bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 lg:px-8">
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#123B43] text-white lg:hidden">
-            <Activity className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-4 w-4 stroke-[2.75]" aria-hidden="true" />
           </div>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold tracking-tight text-[#19343A] sm:text-lg">
@@ -87,7 +87,7 @@ export function AppHeader({
             <span
               role="status"
               title="MongoDB is unreachable; server is temporarily using volatile in-memory storage."
-              className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#92400E]"
+              className="inline-flex items-center gap-1 rounded-full border border-[#F59E0B] bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#92400E]"
             >
               <AlertTriangle className="h-3.5 w-3.5 text-[#B45309]" aria-hidden="true" />
               In-Memory Fallback
@@ -99,7 +99,7 @@ export function AppHeader({
               type="button"
               onClick={onSyncNow}
               disabled={effectiveOffline || syncStatus === "Syncing"}
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#92400E] transition hover:bg-amber-100 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B] bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#92400E] transition hover:bg-[#FDE68A] disabled:opacity-60"
             >
               <Database className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{queuedVitalsCount} queued</span>
@@ -115,7 +115,7 @@ export function AppHeader({
           {/* Mobile Workspace Switcher shortcut */}
           <Link
             href={workspace === "patient" ? "/doctor" : "/"}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#123B43]/20 bg-[#F5F8F7] px-2.5 py-1.5 text-xs font-semibold text-[#123B43] transition hover:bg-[#DCEFEB] lg:hidden"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#123B43] px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#19343A] lg:hidden"
           >
             {workspace === "patient" ? (
               <>
@@ -135,7 +135,7 @@ export function AppHeader({
               type="button"
               onClick={onLoadDemoPatient}
               disabled={loadingDemo}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#066569] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#087E83] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#06686C] disabled:opacity-60"
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{loadingDemo ? "Loading…" : "Load Demo Patient"}</span>

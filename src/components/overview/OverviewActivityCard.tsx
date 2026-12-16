@@ -12,16 +12,14 @@ export function OverviewActivityCard({
   recentAudits,
 }: OverviewActivityCardProps) {
   return (
-    <div className="rounded-2xl border border-[#123B43]/10 bg-white p-5 shadow-xs">
-      <h3 className="text-sm font-bold text-[#19343A]">
-        Recent Access &amp; Audit Activity
-      </h3>
+    <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
+      <h3 className="text-sm font-bold text-[#19343A]">Recent activity</h3>
       {recentLogs.length === 0 && recentAudits.length === 0 ? (
         <p className="mt-2 text-xs text-[#6D8185]">
           Pass views and clinician drug-override audits will appear here automatically.
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-[#123B43]/10 text-xs">
+        <ul className="mt-3 divide-y divide-[#DCE6E4] text-xs">
           {recentLogs.map((log) => (
             <li
               key={log.id}
