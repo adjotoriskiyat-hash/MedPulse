@@ -1,7 +1,9 @@
+import { getOfflineDb, savePatientLocally } from "./db";
 import {
   buildCustomPatientProfile,
   createDemoPatientById,
   DEMO_PATIENT_ID,
+  isDemoPatientId,
 } from "./demo-patient";
 import type { PatientProfile } from "./types";
 
@@ -11,10 +13,18 @@ export const CONDITION_CHIPS = [
   "Asthma",
   "Hypertension",
   "Peptic Ulcer",
+  "Gastritis",
   "Kidney Disease",
   "Liver Disease",
   "Diabetes",
   "Pregnancy",
+  "Breastfeeding",
+  "Glaucoma",
+  "Epilepsy",
+  "G6PD Deficiency",
+  "Heart Failure",
+  "Sickle Cell Disease",
+  "Gout",
 ];
 
 export const ALLERGY_CHIPS = [
@@ -87,6 +97,94 @@ export function validateAndBuildCustomPatient(
       emergencyContactPhone: cPhone || undefined,
     }),
   };
+}
+
+/**
+ * Merges local Dexie and online server custom patient profiles, excluding built-in
+ * demo presets and sorting by most recently updated first.
+ */
+export function mergeCustomProfiles(
+  localProfiles: PatientProfile[],
+  serverProfiles: PatientProfile[]
+): PatientProfile[] {
+  const byId = new Map<string, PatientProfile>();
+
+  const consider = (profile: PatientProfile) => {
+    if (!profile?.patientId || isDemoPatientId(profile.patientId)) return;
+    const existing = byId.get(profile.patientId);
+    if (!existing) {
+      byId.set(profile.patientId, profile);
+      return;
+    }
+    if (
+      profile.version > existing.version ||
+      (profile.version === existing.version &&
+        (profile.updatedAt || "") > (existing.updatedAt || ""))
+    ) {
+      byId.set(profile.patientId, profile);
+    }
+  };
+
+  for (const p of localProfiles) consider(p);
+  for (const p of serverProfiles) consider(p);
+
+  return Array.from(byId.values()).sort((a, b) =>
+    (b.updatedAt || "").localeCompare(a.updatedAt || "")
+  );
+}
+
+export async function listSavedCustomProfilesClient(
+  effectiveOffline: boolean,
+  onStorageModeDetected?: (mode: "mongodb" | "memory") => void
+): Promise<PatientProfile[]> {
+  let localAll: PatientProfile[] = [];
+  const db = getOfflineDb();
+  if (db) {
+    try {
+      localAll = await db.patients.toArray();
+    } catch {
+      localAll = [];
+    }
+  }
+
+  let serverAll: PatientProfile[] = [];
+  if (!effectiveOffline) {
+    try {
+      const res = await fetch("/api/patients?list=true", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          patients?: PatientProfile[];
+          mode?: "mongodb" | "memory";
+        };
+        if (data.mode && onStorageModeDetected) {
+          onStorageModeDetected(data.mode);
+        }
+        serverAll = data.patients ?? [];
+      }
+    } catch {
+      // Offline or transient network error; local Dexie list remains authoritative.
+    }
+  }
+
+  const merged = mergeCustomProfiles(localAll, serverAll);
+  if (db) {
+    const localIds = new Set(localAll.map((p) => p.patientId));
+    for (const profile of merged) {
+      if (!localIds.has(profile.patientId)) {
+        await savePatientLocally(profile).catch(() => {});
+      }
+    }
+  }
+  return merged;
+}
+
+export async function removeLocalCustomProfileClient(
+  patientId: string
+): Promise<void> {
+  if (!patientId || isDemoPatientId(patientId)) return;
+  const db = getOfflineDb();
+  if (!db) return;
+  await db.patients.delete(patientId);
 }
 
 export interface PatientPersistenceResult {

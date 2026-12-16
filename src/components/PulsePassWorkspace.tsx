@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Activity, FileHeart, LayoutDashboard, QrCode, ShieldAlert } from "lucide-react";
+import { useCustomProfiles } from "@/hooks/useCustomProfiles";
 import { useVitalsSync } from "@/hooks/useVitalsSync";
 import { hasActiveServerSimulatedAlert, loadPersistedAlarm } from "@/lib/alarm-storage";
 import { getLatestLocalPatient, savePatientLocally } from "@/lib/db";
@@ -41,6 +42,8 @@ export function PulsePassWorkspace() {
 
   const { browserOffline, effectiveOffline, queuedCount, syncStatus, lastSyncNote, refreshQueueCount, syncPendingVitals, handleVitalEnqueued } =
     useVitalsSync(networkBlackout, setStorageMode);
+  const { customProfiles, upsertCustomProfile, removeCustomProfile } =
+    useCustomProfiles(effectiveOffline, setStorageMode);
 
   const syncAlarmStateForPatient = useCallback(async (patientId: string) => {
     const savedAlarm = loadPersistedAlarm(patientId);
@@ -64,16 +67,6 @@ export function PulsePassWorkspace() {
         await syncAlarmStateForPatient(local.patientId);
       }
       await refreshQueueCount();
-      if (!navigator.onLine) return;
-      try {
-        const patientsRes = await fetch("/api/patients", { cache: "no-store" });
-        if (patientsRes.ok) {
-          const data = (await patientsRes.json()) as { mode?: "mongodb" | "memory" };
-          if (data.mode) setStorageMode(data.mode);
-        }
-      } catch {
-        // Offline or transient error; local IndexedDB stays authoritative.
-      }
     })();
   }, [refreshQueueCount, syncAlarmStateForPatient]);
 
@@ -83,12 +76,14 @@ export function PulsePassWorkspace() {
   }, []);
 
   const activatePatient = useCallback(async (next: PatientProfile) => {
-    await savePatientLocally({ ...next, updatedAt: new Date().toISOString() });
+    const stamped = { ...next, updatedAt: new Date().toISOString() };
+    await savePatientLocally(stamped);
+    upsertCustomProfile(stamped);
     setLiveVital(null);
     setAlarmStage("IDLE");
     setPatient(next);
     await syncAlarmStateForPatient(next.patientId);
-  }, [syncAlarmStateForPatient]);
+  }, [syncAlarmStateForPatient, upsertCustomProfile]);
 
   const handleSelectDemoPreset = async (presetId?: string) => {
     setLoadingDemo(true);
@@ -102,6 +97,11 @@ export function PulsePassWorkspace() {
     const { patient: saved, mode } = await createCustomPatientClient(draft, effectiveOffline);
     if (mode) setStorageMode(mode);
     await activatePatient(saved);
+  };
+
+  const handleRemoveCustomProfile = async (patientId: string) => {
+    await removeCustomProfile(patientId);
+    if (patient?.patientId === patientId) await handleSelectDemoPreset();
   };
 
   const navItems: ShellNavItem[] = [
@@ -132,7 +132,10 @@ export function PulsePassWorkspace() {
           storageMode={storageMode}
           activePatientId={patient?.patientId}
           loadingDemo={loadingDemo}
+          customProfiles={customProfiles}
           onSelectDemoPreset={(presetId) => void handleSelectDemoPreset(presetId)}
+          onSelectCustomProfile={(profile) => void activatePatient(profile)}
+          onRemoveCustomProfile={(id) => void handleRemoveCustomProfile(id)}
           onOpenCustomModal={() => setCustomModalOpen(true)}
           onSyncNow={() => void syncPendingVitals()}
         />
@@ -157,6 +160,7 @@ export function PulsePassWorkspace() {
                   onStorageModeDetected={setStorageMode}
                   onPatientUpdated={async (updated) => {
                     await savePatientLocally(updated);
+                    upsertCustomProfile(updated);
                     setPatient(updated);
                   }}
                 />
@@ -165,22 +169,7 @@ export function PulsePassWorkspace() {
               {activeTab === "pass" && <ClinicPassTab key={patient.patientId} patient={patient} isOffline={effectiveOffline} />}
               {simulatorVisited && (
                 <div className={activeTab === "simulator" ? "block" : "hidden"}>
-                  <PulseGuardTab
-                    key={patient.patientId}
-                    patient={patient}
-                    isOffline={browserOffline}
-                    networkBlackout={networkBlackout}
-                    queuedCount={queuedCount}
-                    syncStatus={syncStatus}
-                    lastSyncNote={lastSyncNote}
-                    onToggleBlackout={() => setNetworkBlackout((b) => !b)}
-                    onVitalEnqueued={handleVitalEnqueued}
-                    onTriggerSync={syncPendingVitals}
-                    onSnapshotChange={(vital, stage) => {
-                      setLiveVital(vital);
-                      setAlarmStage(stage);
-                    }}
-                  />
+                  <PulseGuardTab key={patient.patientId} patient={patient} isOffline={browserOffline} networkBlackout={networkBlackout} queuedCount={queuedCount} syncStatus={syncStatus} lastSyncNote={lastSyncNote} onToggleBlackout={() => setNetworkBlackout((b) => !b)} onVitalEnqueued={handleVitalEnqueued} onTriggerSync={syncPendingVitals} onSnapshotChange={(v, s) => { setLiveVital(v); setAlarmStage(s); }} />
                 </div>
               )}
             </>

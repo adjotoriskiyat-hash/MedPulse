@@ -171,7 +171,11 @@ async function fetchAndScreenOpenFda(
         patientContext
       );
       const rawWarning =
-        record.warnings?.[0] ?? record.warnings_and_cautions?.[0] ?? "";
+        record.warnings?.[0] ??
+        record.warnings_and_cautions?.[0] ??
+        record.precautions?.[0] ??
+        record.ask_a_doctor?.[0] ??
+        "";
       const rawBoxed = record.boxed_warning?.[0] ?? "";
 
       return {

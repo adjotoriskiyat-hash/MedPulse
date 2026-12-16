@@ -33,7 +33,7 @@ export function FactorChipSelector({
   return (
     <div>
       <span className="block font-semibold text-[#19343A]">{label}</span>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
+      <div className="mt-1.5 flex max-h-32 flex-wrap gap-1.5 overflow-y-auto pr-1">
         {chips.map((item) => {
           const active = selected.includes(item);
           return (

@@ -11,7 +11,7 @@ import {
   UserRound,
   Wifi,
 } from "lucide-react";
-import type { SyncStatus } from "@/lib/types";
+import type { PatientProfile, SyncStatus } from "@/lib/types";
 import { DemoProfileSwitcher } from "./DemoProfileSwitcher";
 
 interface AppHeaderProps {
@@ -25,7 +25,10 @@ interface AppHeaderProps {
   storageMode: "mongodb" | "memory" | null;
   activePatientId?: string;
   loadingDemo?: boolean;
+  customProfiles?: PatientProfile[];
   onSelectDemoPreset?: (presetId: string) => void;
+  onSelectCustomProfile?: (profile: PatientProfile) => void;
+  onRemoveCustomProfile?: (patientId: string) => void;
   onOpenCustomModal?: () => void;
   onSyncNow?: () => void;
 }
@@ -41,7 +44,10 @@ export function AppHeader({
   storageMode,
   activePatientId,
   loadingDemo = false,
+  customProfiles,
   onSelectDemoPreset,
+  onSelectCustomProfile,
+  onRemoveCustomProfile,
   onOpenCustomModal,
   onSyncNow,
 }: AppHeaderProps) {
@@ -138,7 +144,10 @@ export function AppHeader({
             <DemoProfileSwitcher
               activePatientId={activePatientId}
               loadingDemo={loadingDemo}
+              customProfiles={customProfiles}
               onSelectDemoPreset={onSelectDemoPreset}
+              onSelectCustomProfile={onSelectCustomProfile}
+              onRemoveCustomProfile={onRemoveCustomProfile}
               onOpenCustomModal={onOpenCustomModal}
             />
           )}

@@ -3,7 +3,11 @@ import fs from "fs";
 import path from "path";
 import { GET as listAlertsRoute } from "@/app/api/alerts/route";
 import { POST as ackAlertRoute } from "@/app/api/alerts/[id]/ack/route";
-import { POST as createPatientRoute, PUT as updatePatientRoute } from "@/app/api/patients/route";
+import {
+  GET as listPatientsRoute,
+  POST as createPatientRoute,
+  PUT as updatePatientRoute,
+} from "@/app/api/patients/route";
 import { POST as syncVitalsRoute } from "@/app/api/vitals/sync/route";
 import { POST as auditOverrideRoute } from "@/app/api/audit-events/route";
 import {
@@ -23,7 +27,10 @@ import {
   DEMO_TUNDE_ID,
   DEMO_ZAINAB_ID,
 } from "@/lib/demo-patient";
-import { validateAndBuildCustomPatient } from "@/lib/patient-client";
+import {
+  mergeCustomProfiles,
+  validateAndBuildCustomPatient,
+} from "@/lib/patient-client";
 import {
   evaluateDrugSafety,
   getIncompatibleDrugsForPatient,
@@ -944,6 +951,197 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       expect(watchlist.some((g) => g.matchedFactor === "Liver Disease")).toBe(true);
       expect(watchlist.some((g) => g.matchedFactor === "Penicillin")).toBe(true);
       expect(evaluateDrugSafety("Paracetamol", built).hasConflicts).toBe(true);
+    });
+
+    it("deduplicates overlapping watchlist keys by group.id and merges trigger labels cleanly", () => {
+      const overlapping = buildCustomPatientProfile({
+        name: "Overlap Patient",
+        age: 40,
+        bloodGroup: "O+",
+        chronicConditions: ["Gastritis", "Peptic Ulcer"],
+        allergies: ["Ibuprofen / NSAIDs", "Aspirin"],
+      });
+
+      const watchlist = getIncompatibleDrugsForPatient(overlapping);
+      const ids = watchlist.map((g) => g.id);
+      expect(new Set(ids).size).toBe(ids.length);
+
+      const nsaidAllergyCard = watchlist.find(
+        (g) => g.factorType === "allergy" && g.drugClass.includes("NSAID")
+      );
+      expect(nsaidAllergyCard?.matchedFactor).toContain("Ibuprofen / NSAIDs");
+      expect(nsaidAllergyCard?.matchedFactor).toContain("Aspirin");
+
+      const ulcerCard = watchlist.find(
+        (g) => g.factorType === "condition" && g.drugClass.includes("GI Bleeding")
+      );
+      expect(ulcerCard?.matchedFactor).toContain("Gastritis");
+      expect(ulcerCard?.matchedFactor).toContain("Peptic Ulcer");
+    });
+
+    it("screens Gastritis, Glaucoma, Epilepsy, G6PD, Nigerian/UK aliases, OpenFDA precautions, and unlisted conditions", () => {
+      // Brand aliases
+      expect(resolveDrugAlias("Bonadol").resolved).toBe("acetaminophen");
+      expect(resolveDrugAlias("Bunadol").resolved).toBe("acetaminophen");
+      expect(resolveDrugAlias("Piriton").resolved).toBe("chlorpheniramine");
+      expect(resolveDrugAlias("Ciprotab").resolved).toBe("ciprofloxacin");
+      expect(resolveDrugAlias("Zithromax").resolved).toBe("azithromycin");
+      expect(resolveDrugAlias("Coartem").resolved).toBe("artemether lumefantrine");
+      expect(resolveDrugAlias("Buscopan").resolved).toBe("hyoscine butylbromide");
+      expect(resolveDrugAlias("Plavix").resolved).toBe("clopidogrel");
+      expect(resolveDrugAlias("Benadryl").resolved).toBe("diphenhydramine");
+      expect(resolveDrugAlias("Phenergan").resolved).toBe("promethazine");
+      expect(resolveDrugAlias("Ultram").resolved).toBe("tramadol");
+
+      // Gastritis flags NSAIDs while Bonadol (acetaminophen) returns 0 conflicts & mandatory disclaimer
+      const gastritisPatient = buildCustomPatientProfile({
+        name: "Gastritis Test",
+        age: 34,
+        bloodGroup: "A+",
+        chronicConditions: ["Gastritis"],
+        allergies: [],
+      });
+      expect(evaluateDrugSafety("Ibuprofen", gastritisPatient).hasConflicts).toBe(true);
+      expect(evaluateDrugSafety("Diclofenac", gastritisPatient).hasConflicts).toBe(true);
+      expect(evaluateDrugSafety("Aspirin", gastritisPatient).hasConflicts).toBe(true);
+      const bonadol = evaluateDrugSafety("Bonadol", gastritisPatient);
+      expect(bonadol.hasConflicts).toBe(false);
+      expect(bonadol.disclaimer).toBe(NO_CONFLICT_DISCLAIMER);
+
+      // Glaucoma, Epilepsy, G6PD offline rules + OpenFDA precautions screening
+      const glaucomaPatient = buildCustomPatientProfile({
+        name: "Glaucoma Test",
+        age: 62,
+        bloodGroup: "B+",
+        chronicConditions: ["Glaucoma"],
+        allergies: [],
+      });
+      expect(evaluateDrugSafety("Promethazine", glaucomaPatient).hasConflicts).toBe(true);
+      expect(evaluateDrugSafety("Pseudoephedrine", glaucomaPatient).hasConflicts).toBe(true);
+      const promethazineFda: OpenFdaLabelRecord = {
+        openfda: { generic_name: ["PROMETHAZINE HYDROCHLORIDE"] },
+        precautions: [
+          "PRECAUTIONS Promethazine should be used with caution in patients with narrow-angle glaucoma.",
+        ],
+      };
+      const glaucomaFdaHits = screenOpenFdaLabelAgainstPatient(
+        promethazineFda,
+        "Promethazine",
+        glaucomaPatient
+      );
+      expect(glaucomaFdaHits.some((c) => c.sourceLabel.includes("Precautions"))).toBe(true);
+
+      const epilepsyPatient = buildCustomPatientProfile({
+        name: "Epilepsy Test",
+        age: 29,
+        bloodGroup: "O-",
+        chronicConditions: ["Epilepsy"],
+        allergies: [],
+      });
+      expect(evaluateDrugSafety("Ciprofloxacin", epilepsyPatient).hasConflicts).toBe(true);
+
+      const g6pdPatient = buildCustomPatientProfile({
+        name: "G6PD Test",
+        age: 24,
+        bloodGroup: "O+",
+        chronicConditions: ["G6PD Deficiency"],
+        allergies: [],
+      });
+      expect(evaluateDrugSafety("Sulfamethoxazole", g6pdPatient).hasConflicts).toBe(true);
+      expect(evaluateDrugSafety("Nitrofurantoin", g6pdPatient).hasConflicts).toBe(true);
+      const nitroFda: OpenFdaLabelRecord = {
+        openfda: { generic_name: ["NITROFURANTOIN"] },
+        precautions: [
+          "Cases of hemolytic anemia of the primaquine-sensitivity type have been induced by nitrofurantoin in patients with glucose-6-phosphate dehydrogenase deficiency.",
+        ],
+      };
+      expect(
+        screenOpenFdaLabelAgainstPatient(nitroFda, "Nitrofurantoin", g6pdPatient).length
+      ).toBeGreaterThan(0);
+
+      // selectBestOpenFdaLabel rewards labels with precautions / ask_a_doctor over sparse repackager records
+      const chosen = selectBestOpenFdaLabel(
+        [
+          { openfda: { generic_name: ["NITROFURANTOIN"] } },
+          {
+            openfda: { generic_name: ["NITROFURANTOIN"] },
+            precautions: ["Complete precautions section"],
+            warnings_and_cautions: ["Complete warnings"],
+          },
+        ],
+        "nitrofurantoin"
+      );
+      expect(chosen?.precautions?.[0]).toContain("Complete precautions");
+
+      // Arbitrary unlisted condition (Myasthenia Gravis) screens dynamically via OpenFDA boxed_warning
+      const myastheniaPatient = buildCustomPatientProfile({
+        name: "Rare Condition Test",
+        age: 48,
+        bloodGroup: "AB-",
+        chronicConditions: ["Myasthenia Gravis"],
+        allergies: [],
+      });
+      const ciproLabel: OpenFdaLabelRecord = {
+        openfda: { generic_name: ["CIPROFLOXACIN"] },
+        boxed_warning: [
+          "WARNING: Fluoroquinolones may exacerbate muscle weakness in patients with myasthenia gravis. Avoid ciprofloxacin in patients with known history of myasthenia gravis.",
+        ],
+      };
+      const mgConflicts = screenOpenFdaLabelAgainstPatient(
+        ciproLabel,
+        "Ciprofloxacin",
+        myastheniaPatient
+      );
+      expect(mgConflicts).toHaveLength(1);
+      expect(mgConflicts[0].severity).toBe("HIGH");
+      expect(mgConflicts[0].matchedFactor).toBe("Myasthenia Gravis");
+    });
+
+    it("persists and merges saved custom profiles alongside built-in presets without losing them on switch", async () => {
+      const custom1 = buildCustomPatientProfile({
+        name: "Kemi Adeyemi",
+        age: 38,
+        bloodGroup: "A-",
+        chronicConditions: ["Glaucoma", "Gastritis"],
+        allergies: ["Sulfa"],
+      });
+      await createPatientRoute(
+        new Request("http://localhost/api/patients", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(custom1),
+        })
+      );
+
+      // Switch to Tunde demo preset on server; custom profile must remain in GET /api/patients?list=true
+      await createPatientRoute(
+        new Request("http://localhost/api/patients", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ loadDemo: true, presetId: DEMO_TUNDE_ID }),
+        })
+      );
+
+      const listRes = await listPatientsRoute(
+        new Request("http://localhost/api/patients?list=true")
+      );
+      expect(listRes.status).toBe(200);
+      const listData = (await listRes.json()) as { patients: typeof custom1[] };
+
+      const localOnly = buildCustomPatientProfile({
+        name: "Offline Test User",
+        age: 50,
+        bloodGroup: "O+",
+        chronicConditions: ["Gout"],
+        allergies: [],
+      });
+
+      const merged = mergeCustomProfiles([localOnly], listData.patients);
+      expect(merged.some((p) => p.patientId === custom1.patientId)).toBe(true);
+      expect(merged.some((p) => p.patientId === localOnly.patientId)).toBe(true);
+      // Built-in demo presets are excluded from the custom profiles list
+      expect(merged.some((p) => p.patientId === DEMO_PATIENT_ID)).toBe(false);
+      expect(merged.some((p) => p.patientId === DEMO_TUNDE_ID)).toBe(false);
     });
   });
 });

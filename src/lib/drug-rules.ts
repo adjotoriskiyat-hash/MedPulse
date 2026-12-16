@@ -1,9 +1,18 @@
+import {
+  CONDITION_STOP_WORDS,
+  DRUG_ALIAS_MAP,
+  DRUG_RULES,
+  FACTOR_TAXONOMY,
+  WATCHLIST_TEMPLATES,
+} from "./drug-catalog";
 import type {
   DrugConflict,
   DrugLookupResult,
   IncompatibleDrugGroup,
   PatientProfile,
 } from "./types";
+
+export { DRUG_ALIAS_MAP };
 
 export const NO_CONFLICT_DISCLAIMER =
   "No conflict found in the demo rules. This does not confirm that this medication is safe. Verify with a licensed clinician or pharmacist.";
@@ -16,52 +25,14 @@ export type PatientDrugContext = Pick<
   "allergies" | "chronicConditions" | "medications"
 >;
 
-/**
- * Maps common UK, Nigerian, and international brand/generic names to US/FDA generics
- * so offline rule matching and OpenFDA label queries resolve consistently.
- */
-export const DRUG_ALIAS_MAP: Record<string, string> = {
-  paracetamol: "acetaminophen",
-  panadol: "acetaminophen",
-  "emzor paracetamol": "acetaminophen",
-  tylenol: "acetaminophen",
-  salbutamol: "albuterol",
-  ventolin: "albuterol",
-  astalin: "albuterol",
-  augmentin: "amoxicillin clavulanate",
-  amoxiclav: "amoxicillin clavulanate",
-  "co-amoxiclav": "amoxicillin clavulanate",
-  "amoxicillin-clavulanate": "amoxicillin clavulanate",
-  ampiclox: "ampicillin cloxacillin",
-  cataflam: "diclofenac",
-  voltaren: "diclofenac",
-  voltarol: "diclofenac",
-  feldene: "piroxicam",
-  flagyl: "metronidazole",
-  brufen: "ibuprofen",
-  advil: "ibuprofen",
-  motrin: "ibuprofen",
-  nurofen: "ibuprofen",
-  disprin: "aspirin",
-  vasoprin: "aspirin",
-  aleve: "naproxen",
-  septrin: "sulfamethoxazole trimethoprim",
-  bactrim: "sulfamethoxazole trimethoprim",
-  "co-trimoxazole": "sulfamethoxazole trimethoprim",
-  cotrimoxazole: "sulfamethoxazole trimethoprim",
-  tenormin: "atenolol",
-  inderal: "propranolol",
-  lopressor: "metoprolol",
-  zestril: "lisinopril",
-  glucophage: "metformin",
-  sudafed: "pseudoephedrine",
-  lasix: "furosemide",
-};
-
 export interface ResolvedDrugQuery {
   raw: string;
   resolved: string;
   aliasMatched: boolean;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function resolveDrugAlias(query: string): ResolvedDrugQuery {
@@ -82,7 +53,8 @@ export function resolveDrugAlias(query: string): ResolvedDrugQuery {
   }
 
   for (const [alias, canonical] of Object.entries(DRUG_ALIAS_MAP)) {
-    if (clean === alias || clean.includes(alias)) {
+    const boundary = new RegExp(`\\b${escapeRegExp(alias)}\\b`, "i");
+    if (boundary.test(clean)) {
       return { raw, resolved: canonical, aliasMatched: true };
     }
   }
@@ -96,127 +68,6 @@ export interface NormalisedFactor {
   keys: string[];
   synonyms: string[];
 }
-
-interface FactorTaxonomyEntry {
-  key: string;
-  matchPatterns: string[];
-  synonyms: string[];
-}
-
-const FACTOR_TAXONOMY: FactorTaxonomyEntry[] = [
-  {
-    key: "asthma",
-    matchPatterns: ["asthma", "bronchospasm", "reactive airway", "wheez"],
-    synonyms: ["asthma", "asthmatic", "bronchospasm", "wheezing", "reactive airway"],
-  },
-  {
-    key: "copd",
-    matchPatterns: ["copd", "chronic obstructive", "emphysema", "chronic bronchitis"],
-    synonyms: ["copd", "chronic obstructive pulmonary", "bronchospasm", "emphysema"],
-  },
-  {
-    key: "hypertension",
-    matchPatterns: ["hypertension", "high blood pressure", "htn", "elevated blood pressure"],
-    synonyms: ["hypertension", "high blood pressure", "hypertensive", "blood pressure elevation"],
-  },
-  {
-    key: "peptic_ulcer",
-    matchPatterns: ["ulcer", "gerd", "gastritis", "gi bleed", "gastrointestinal bleed", "reflux"],
-    synonyms: [
-      "peptic ulcer",
-      "gastric ulcer",
-      "duodenal ulcer",
-      "gastrointestinal bleeding",
-      "gastrointestinal ulceration",
-      "stomach bleeding",
-      "ulcer",
-    ],
-  },
-  {
-    key: "kidney_disease",
-    matchPatterns: ["kidney", "renal", "ckd", "nephropath", "dialysis"],
-    synonyms: [
-      "renal impairment",
-      "renal failure",
-      "renal disease",
-      "kidney disease",
-      "kidney impairment",
-      "nephrotoxicity",
-    ],
-  },
-  {
-    key: "liver_disease",
-    matchPatterns: ["liver", "hepatic", "cirrhosis", "hepatitis"],
-    synonyms: [
-      "hepatic impairment",
-      "hepatic disease",
-      "liver disease",
-      "liver failure",
-      "cirrhosis",
-      "hepatotoxicity",
-    ],
-  },
-  {
-    key: "diabetes",
-    matchPatterns: ["diabetes", "diabetic", "dm1", "dm2", "hyperglyc"],
-    synonyms: ["diabetes", "diabetic", "hyperglycemia", "hypoglycemia", "blood glucose"],
-  },
-  {
-    key: "pregnancy",
-    matchPatterns: ["pregnan", "gestation", "expecting", "trimester"],
-    synonyms: ["pregnancy", "pregnant", "fetal toxicity", "fetal harm", "teratogenic"],
-  },
-  {
-    key: "angioedema",
-    matchPatterns: ["angioedema"],
-    synonyms: ["angioedema"],
-  },
-  {
-    key: "penicillin",
-    matchPatterns: ["penicillin", "amoxicillin", "ampicillin", "beta-lactam", "augmentin", "cloxacillin"],
-    synonyms: [
-      "penicillin",
-      "beta-lactam",
-      "amoxicillin",
-      "ampicillin",
-      "cloxacillin",
-      "aminopenicillin",
-    ],
-  },
-  {
-    key: "nsaid",
-    matchPatterns: ["ibuprofen", "nsaid", "aspirin", "naproxen", "diclofenac", "salicylate", "piroxicam"],
-    synonyms: [
-      "nsaid",
-      "nonsteroidal anti-inflammatory",
-      "ibuprofen",
-      "aspirin",
-      "salicylate",
-      "diclofenac",
-      "naproxen",
-    ],
-  },
-  {
-    key: "sulfa",
-    matchPatterns: ["sulfa", "sulfonamide", "sulfamethoxazole", "bactrim", "septrin", "co-trimoxazole"],
-    synonyms: ["sulfonamide", "sulfa", "sulfamethoxazole", "co-trimoxazole"],
-  },
-  {
-    key: "ace_inhibitor",
-    matchPatterns: ["ace inhibitor", "lisinopril", "enalapril", "ramipril", "captopril", "perindopril"],
-    synonyms: ["ace inhibitor", "angiotensin converting enzyme", "lisinopril", "enalapril", "ramipril"],
-  },
-  {
-    key: "anticoagulant",
-    matchPatterns: ["warfarin", "apixaban", "rivaroxaban", "anticoagulant"],
-    synonyms: ["warfarin", "anticoagulant", "apixaban", "rivaroxaban"],
-  },
-  {
-    key: "beta_agonist",
-    matchPatterns: ["salbutamol", "albuterol", "ventolin", "terbutaline"],
-    synonyms: ["albuterol", "salbutamol", "beta-agonist", "bronchodilator"],
-  },
-];
 
 function extractTaxonomyForLabel(rawLabel: string): { keys: string[]; synonyms: string[] } {
   const clean = rawLabel.trim().toLowerCase();
@@ -236,6 +87,21 @@ function extractTaxonomyForLabel(rawLabel: string): { keys: string[]; synonyms: 
       for (const syn of entry.synonyms) {
         synonyms.add(syn);
       }
+    }
+  }
+
+  // Fallback for arbitrary unlisted conditions/allergies (e.g., Myasthenia Gravis, Porphyria):
+  // preserve meaningful raw words after filtering generic stop-words so OpenFDA screens dynamically.
+  if (keys.size === 0 && clean.length >= 4) {
+    const words = clean
+      .replace(/[^a-z0-9\s-]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 4 && !CONDITION_STOP_WORDS.has(w));
+    for (const word of words) {
+      synonyms.add(word);
+    }
+    if (words.length >= 2) {
+      synonyms.add(words.join(" "));
     }
   }
 
@@ -268,298 +134,6 @@ export function normalisePatientFactors(patient: PatientDrugContext): Normalised
 
   return factors;
 }
-
-const NSAID_TERMS = [
-  "ibuprofen",
-  "brufen",
-  "advil",
-  "motrin",
-  "nurofen",
-  "naproxen",
-  "aleve",
-  "diclofenac",
-  "cataflam",
-  "voltaren",
-  "voltarol",
-  "aspirin",
-  "disprin",
-  "vasoprin",
-  "ketorolac",
-  "celecoxib",
-  "piroxicam",
-  "feldene",
-  "mefenamic",
-  "indomethacin",
-  "meloxicam",
-  "etoricoxib",
-];
-
-const BETA_BLOCKER_TERMS = [
-  "propranolol",
-  "inderal",
-  "atenolol",
-  "tenormin",
-  "metoprolol",
-  "lopressor",
-  "carvedilol",
-  "bisoprolol",
-  "nadolol",
-  "timolol",
-  "labetalol",
-  "sotalol",
-];
-
-const PENICILLIN_TERMS = [
-  "penicillin",
-  "amoxicillin",
-  "amoxicillin clavulanate",
-  "ampicillin",
-  "ampicillin cloxacillin",
-  "ampiclox",
-  "cloxacillin",
-  "augmentin",
-  "amoxiclav",
-  "co-amoxiclav",
-  "amoxicillin-clavulanate",
-  "flucloxacillin",
-  "piperacillin",
-  "phenoxymethylpenicillin",
-];
-
-const CORTICOSTEROID_TERMS = [
-  "prednisolone",
-  "prednisone",
-  "dexamethasone",
-  "hydrocortisone",
-  "methylprednisolone",
-];
-
-interface DrugRuleDefinition {
-  ruleId: string;
-  severity: "HIGH" | "MODERATE";
-  matchedCategory: string;
-  drugTerms: string[];
-  allergyKeys?: string[];
-  conditionKeys?: string[];
-  medicationKeys?: string[];
-  reasonTemplate: (drug: string, trigger: string) => string;
-  sourceLabel: string;
-}
-
-const DRUG_RULES: DrugRuleDefinition[] = [
-  {
-    ruleId: "ALLERGY_PENICILLIN_BETA_LACTAM",
-    severity: "HIGH",
-    matchedCategory: "Penicillin / Beta-Lactam Allergy",
-    drugTerms: PENICILLIN_TERMS,
-    allergyKeys: ["penicillin"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} belongs to the penicillin / beta-lactam antibiotic class and conflicts with documented "${trigger}" allergy (anaphylaxis / hypersensitivity risk).`,
-    sourceLabel: "Offline Rule: Beta-Lactam Allergy Cross-Reactivity",
-  },
-  {
-    ruleId: "ALLERGY_NSAID_IBUPROFEN",
-    severity: "HIGH",
-    matchedCategory: "NSAID / Ibuprofen Allergy",
-    drugTerms: NSAID_TERMS,
-    allergyKeys: ["nsaid"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} is an NSAID / salicylate painkiller and conflicts with documented "${trigger}" allergy.`,
-    sourceLabel: "Offline Rule: NSAID Hypersensitivity Check",
-  },
-  {
-    ruleId: "CONDITION_NSAID_ASTHMA",
-    severity: "HIGH",
-    matchedCategory: "NSAID + Asthma Exacerbation Risk",
-    drugTerms: NSAID_TERMS,
-    conditionKeys: ["asthma"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (NSAID) can precipitate severe bronchospasm in patients with "${trigger}" (NSAID-exacerbated respiratory disease).`,
-    sourceLabel: "Offline Rule: NSAID-Asthma Contraindication",
-  },
-  {
-    ruleId: "CONDITION_NSAID_ULCER",
-    severity: "HIGH",
-    matchedCategory: "NSAID + Peptic Ulcer / GI Bleed Risk",
-    drugTerms: NSAID_TERMS,
-    conditionKeys: ["peptic_ulcer"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (NSAID) increases gastrointestinal bleeding and perforation risk with documented "${trigger}".`,
-    sourceLabel: "Offline Rule: NSAID-GI Ulcer Contraindication",
-  },
-  {
-    ruleId: "CONDITION_NSAID_HYPERTENSION",
-    severity: "MODERATE",
-    matchedCategory: "NSAID + Hypertension Blood Pressure Risk",
-    drugTerms: NSAID_TERMS.filter((t) => t !== "aspirin" && t !== "disprin" && t !== "vasoprin"),
-    conditionKeys: ["hypertension"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (NSAID) promotes fluid retention and can elevate blood pressure or blunt antihypertensive therapy in "${trigger}".`,
-    sourceLabel: "Offline Rule: NSAID-Hypertension Caution",
-  },
-  {
-    ruleId: "CONDITION_DECONGESTANT_HYPERTENSION",
-    severity: "HIGH",
-    matchedCategory: "Oral Decongestant + Hypertension Spike Risk",
-    drugTerms: ["pseudoephedrine", "sudafed", "phenylephrine", "ephedrine"],
-    conditionKeys: ["hypertension"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (vasoconstrictor decongestant) can cause acute blood pressure spikes in "${trigger}".`,
-    sourceLabel: "Offline Rule: Sympathomimetic-Hypertension Contraindication",
-  },
-  {
-    ruleId: "CONDITION_NSAID_KIDNEY",
-    severity: "HIGH",
-    matchedCategory: "NSAID + Kidney / Renal Disease Risk",
-    drugTerms: NSAID_TERMS,
-    conditionKeys: ["kidney_disease"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (NSAID) reduces renal perfusion and risks acute kidney injury in "${trigger}".`,
-    sourceLabel: "Offline Rule: NSAID Nephrotoxicity Check",
-  },
-  {
-    ruleId: "CONDITION_METFORMIN_KIDNEY",
-    severity: "HIGH",
-    matchedCategory: "Metformin + Renal Impairment Risk",
-    drugTerms: ["metformin", "glucophage"],
-    conditionKeys: ["kidney_disease"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} carries lactic acidosis risk when kidney clearance is reduced ("${trigger}"); renal dosing review required.`,
-    sourceLabel: "Offline Rule: Metformin-Renal Safety Check",
-  },
-  {
-    ruleId: "CONDITION_ACETAMINOPHEN_LIVER",
-    severity: "MODERATE",
-    matchedCategory: "Paracetamol / Acetaminophen + Liver Disease Caution",
-    drugTerms: ["acetaminophen", "paracetamol", "panadol", "tylenol"],
-    conditionKeys: ["liver_disease"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} requires reduced maximum daily dosing and clinician review in "${trigger}" due to hepatotoxicity risk.`,
-    sourceLabel: "Offline Rule: Hepatic Acetaminophen Caution",
-  },
-  {
-    ruleId: "CONDITION_STEROID_DIABETES",
-    severity: "MODERATE",
-    matchedCategory: "Systemic Corticosteroid + Diabetes Hyperglycaemia Risk",
-    drugTerms: CORTICOSTEROID_TERMS,
-    conditionKeys: ["diabetes"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (corticosteroid) can markedly elevate blood glucose in "${trigger}".`,
-    sourceLabel: "Offline Rule: Corticosteroid-Diabetes Caution",
-  },
-  {
-    ruleId: "CONDITION_STEROID_ULCER",
-    severity: "MODERATE",
-    matchedCategory: "Oral Corticosteroid + GI Ulcer Risk",
-    drugTerms: CORTICOSTEROID_TERMS,
-    conditionKeys: ["peptic_ulcer"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} increases gastric mucosal irritation and ulcer bleeding risk in "${trigger}".`,
-    sourceLabel: "Offline Rule: Corticosteroid-GI Ulcer Caution",
-  },
-  {
-    ruleId: "CONDITION_BETA_BLOCKER_ASTHMA",
-    severity: "HIGH",
-    matchedCategory: "Beta-Blocker + Asthma Bronchospasm Risk",
-    drugTerms: BETA_BLOCKER_TERMS,
-    conditionKeys: ["asthma", "copd"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (beta-blocker) may trigger acute bronchospasm and blunt bronchodilator response in "${trigger}".`,
-    sourceLabel: "Offline Rule: Beta-Blocker Respiratory Contraindication",
-  },
-  {
-    ruleId: "CONDITION_BETA_BLOCKER_DIABETES",
-    severity: "MODERATE",
-    matchedCategory: "Beta-Blocker + Hypoglycaemia Masking Risk",
-    drugTerms: BETA_BLOCKER_TERMS,
-    conditionKeys: ["diabetes"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (beta-blocker) can mask tachycardia warning signs of low blood sugar in "${trigger}".`,
-    sourceLabel: "Offline Rule: Beta-Blocker-Diabetes Caution",
-  },
-  {
-    ruleId: "ALLERGY_SULFA",
-    severity: "HIGH",
-    matchedCategory: "Sulfonamide (Sulfa) Allergy",
-    drugTerms: [
-      "sulfa",
-      "sulfamethoxazole",
-      "sulfamethoxazole trimethoprim",
-      "co-trimoxazole",
-      "cotrimoxazole",
-      "bactrim",
-      "septrin",
-      "sulfadiazine",
-      "sulfasalazine",
-      "trimethoprim-sulfamethoxazole",
-    ],
-    allergyKeys: ["sulfa"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} is a sulfonamide medication and conflicts with documented "${trigger}" allergy.`,
-    sourceLabel: "Offline Rule: Sulfonamide Hypersensitivity Check",
-  },
-  {
-    ruleId: "ALLERGY_ACE_INHIBITOR",
-    severity: "HIGH",
-    matchedCategory: "ACE Inhibitor Contraindication",
-    drugTerms: ["lisinopril", "zestril", "enalapril", "ramipril", "captopril", "perindopril"],
-    allergyKeys: ["ace_inhibitor"],
-    conditionKeys: ["angioedema", "pregnancy"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (ACE inhibitor) is contraindicated with documented "${trigger}".`,
-    sourceLabel: "Offline Rule: ACE Inhibitor Safety Rule",
-  },
-  {
-    ruleId: "CONDITION_NSAID_PREGNANCY",
-    severity: "HIGH",
-    matchedCategory: "NSAID + Pregnancy Fetal Risk",
-    drugTerms: NSAID_TERMS,
-    conditionKeys: ["pregnancy"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (NSAID) carries fetal kidney and ductus arteriosus risks during "${trigger}", especially after 20 weeks.`,
-    sourceLabel: "Offline Rule: Pregnancy NSAID Warning",
-  },
-  {
-    ruleId: "CONDITION_TERATOGEN_PREGNANCY",
-    severity: "HIGH",
-    matchedCategory: "High-Risk Pregnancy Medication",
-    drugTerms: ["warfarin", "isotretinoin", "doxycycline", "tetracycline", "methotrexate"],
-    conditionKeys: ["pregnancy"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} is contraindicated during "${trigger}" due to established fetal harm / teratogenic risk.`,
-    sourceLabel: "Offline Rule: Pregnancy Contraindication",
-  },
-  {
-    ruleId: "INTERACTION_WARFARIN_NSAID",
-    severity: "HIGH",
-    matchedCategory: "Anticoagulant + NSAID Bleeding Interaction",
-    drugTerms: NSAID_TERMS,
-    medicationKeys: ["anticoagulant"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} combined with active anticoagulant "${trigger}" substantially increases major bleeding risk.`,
-    sourceLabel: "Offline Rule: Anticoagulant Drug-Drug Interaction",
-  },
-  {
-    ruleId: "INTERACTION_ACE_POTASSIUM_NSAID",
-    severity: "MODERATE",
-    matchedCategory: "ACE Inhibitor + Potassium / NSAID Interaction",
-    drugTerms: ["potassium", "potassium chloride", "spironolactone", ...NSAID_TERMS],
-    medicationKeys: ["ace_inhibitor"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} combined with active ACE inhibitor "${trigger}" can cause hyperkalaemia or worsened renal function.`,
-    sourceLabel: "Offline Rule: ACE Inhibitor Drug-Drug Interaction",
-  },
-  {
-    ruleId: "INTERACTION_BETA_BLOCKER_SALBUTAMOL",
-    severity: "HIGH",
-    matchedCategory: "Beta-Blocker + Reliever Inhaler Antagonism",
-    drugTerms: BETA_BLOCKER_TERMS,
-    medicationKeys: ["beta_agonist"],
-    reasonTemplate: (drug, trigger) =>
-      `${drug} (beta-blocker) directly antagonises active rescue bronchodilator "${trigger}".`,
-    sourceLabel: "Offline Rule: Beta-Blocker / Bronchodilator Interaction",
-  },
-];
 
 function matchesDrugTerms(rawQuery: string, resolvedQuery: string, terms: string[]): boolean {
   const candidates = [rawQuery.trim().toLowerCase(), resolvedQuery.trim().toLowerCase()].filter(
@@ -645,207 +219,54 @@ export function evaluateDrugSafety(
   };
 }
 
-interface WatchlistTemplate {
-  key: string;
-  factorType: "condition" | "allergy" | "medication";
-  drugClass: string;
-  exampleDrugs: string[];
-  reason: string;
-  severity: "HIGH" | "MODERATE";
-  sourceLabel: string;
+function mergeTriggerLabel(existingLabel: string, nextLabel: string): string {
+  const existingParts = existingLabel.split(" & ").map((p) => p.trim());
+  const alreadyPresent = existingParts.some(
+    (part) => part.toLowerCase() === nextLabel.trim().toLowerCase()
+  );
+  if (alreadyPresent) return existingLabel;
+  return [...existingParts, nextLabel.trim()].join(" & ");
 }
-
-const WATCHLIST_TEMPLATES: WatchlistTemplate[] = [
-  {
-    key: "penicillin",
-    factorType: "allergy",
-    drugClass: "Penicillin & Beta-Lactam Antibiotics",
-    exampleDrugs: ["Amoxicillin", "Augmentin", "Ampiclox", "Flucloxacillin"],
-    reason: "Cross-reactive beta-lactam antibiotics risk severe allergic reaction or anaphylaxis.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Beta-Lactam Allergy",
-  },
-  {
-    key: "nsaid",
-    factorType: "allergy",
-    drugClass: "NSAID Painkillers & Aspirin",
-    exampleDrugs: ["Ibuprofen", "Diclofenac", "Naproxen", "Aspirin", "Piroxicam"],
-    reason: "NSAID hypersensitivity can cross-react across Ibuprofen, Diclofenac, Aspirin, and related painkillers.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: NSAID Allergy",
-  },
-  {
-    key: "sulfa",
-    factorType: "allergy",
-    drugClass: "Sulfonamide (Sulfa) Antibiotics",
-    exampleDrugs: ["Septrin", "Bactrim", "Sulfamethoxazole", "Sulfadiazine"],
-    reason: "Sulfonamide medications can trigger severe skin or systemic allergic reactions.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Sulfa Allergy",
-  },
-  {
-    key: "ace_inhibitor",
-    factorType: "allergy",
-    drugClass: "ACE Inhibitors",
-    exampleDrugs: ["Lisinopril", "Enalapril", "Ramipril"],
-    reason: "Risk of recurrent angioedema or hypersensitivity reaction.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: ACE Inhibitor Allergy",
-  },
-  {
-    key: "asthma",
-    factorType: "condition",
-    drugClass: "NSAIDs & Aspirin (Bronchospasm Risk)",
-    exampleDrugs: ["Aspirin", "Ibuprofen", "Diclofenac", "Naproxen"],
-    reason: "NSAIDs can provoke acute bronchospasm in asthma (NSAID-exacerbated respiratory disease).",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Asthma Contraindication",
-  },
-  {
-    key: "asthma",
-    factorType: "condition",
-    drugClass: "Beta-Blockers",
-    exampleDrugs: ["Propranolol", "Atenolol", "Metoprolol", "Carvedilol"],
-    reason: "Can tighten airways and block rescue Salbutamol/Albuterol inhalers.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Asthma Contraindication",
-  },
-  {
-    key: "copd",
-    factorType: "condition",
-    drugClass: "Non-Selective Beta-Blockers",
-    exampleDrugs: ["Propranolol", "Carvedilol", "Nadolol"],
-    reason: "May worsen bronchospasm and blunt bronchodilator response.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: COPD Contraindication",
-  },
-  {
-    key: "hypertension",
-    factorType: "condition",
-    drugClass: "Oral Decongestants (Vasoconstrictors)",
-    exampleDrugs: ["Pseudoephedrine", "Sudafed", "Phenylephrine"],
-    reason: "Constrict blood vessels and can trigger sharp blood pressure spikes.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Hypertension Contraindication",
-  },
-  {
-    key: "hypertension",
-    factorType: "condition",
-    drugClass: "NSAID Painkillers",
-    exampleDrugs: ["Ibuprofen", "Diclofenac", "Naproxen", "Piroxicam"],
-    reason: "Promote sodium/fluid retention and reduce blood-pressure medication effectiveness.",
-    severity: "MODERATE",
-    sourceLabel: "Offline Rule: Hypertension Caution",
-  },
-  {
-    key: "peptic_ulcer",
-    factorType: "condition",
-    drugClass: "NSAIDs & Aspirin (GI Bleeding Risk)",
-    exampleDrugs: ["Ibuprofen", "Diclofenac", "Aspirin", "Naproxen", "Piroxicam"],
-    reason: "Irritate stomach lining and significantly raise gastrointestinal bleeding or perforation risk.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Peptic Ulcer Contraindication",
-  },
-  {
-    key: "peptic_ulcer",
-    factorType: "condition",
-    drugClass: "Oral Corticosteroids",
-    exampleDrugs: ["Prednisolone", "Dexamethasone"],
-    reason: "Increase risk of gastric ulcer irritation and upper GI bleeding.",
-    severity: "MODERATE",
-    sourceLabel: "Offline Rule: Peptic Ulcer Caution",
-  },
-  {
-    key: "kidney_disease",
-    factorType: "condition",
-    drugClass: "NSAIDs & High-Risk Renal Drugs",
-    exampleDrugs: ["Ibuprofen", "Diclofenac", "Naproxen", "Metformin"],
-    reason: "NSAIDs reduce kidney blood flow; Metformin requires strict renal-function review.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Renal Safety Check",
-  },
-  {
-    key: "liver_disease",
-    factorType: "condition",
-    drugClass: "High-Dose Paracetamol / Hepatotoxic Drugs",
-    exampleDrugs: ["Paracetamol", "Panadol", "Methotrexate"],
-    reason: "Impaired hepatic clearance raises liver toxicity risk; clinician dosing review required.",
-    severity: "MODERATE",
-    sourceLabel: "Offline Rule: Hepatic Safety Check",
-  },
-  {
-    key: "diabetes",
-    factorType: "condition",
-    drugClass: "Systemic Corticosteroids & Non-Selective Beta-Blockers",
-    exampleDrugs: ["Prednisolone", "Dexamethasone", "Propranolol"],
-    reason: "Steroids spike blood sugar; beta-blockers can mask low-blood-sugar warning signs.",
-    severity: "MODERATE",
-    sourceLabel: "Offline Rule: Diabetes Caution",
-  },
-  {
-    key: "pregnancy",
-    factorType: "condition",
-    drugClass: "ACE Inhibitors, NSAIDs & Teratogenic Drugs",
-    exampleDrugs: ["Lisinopril", "Ibuprofen", "Warfarin", "Doxycycline"],
-    reason: "Established fetal toxicity and pregnancy complications across trimesters.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Pregnancy Contraindication",
-  },
-  {
-    key: "anticoagulant",
-    factorType: "medication",
-    drugClass: "NSAIDs & Aspirin (Major Bleeding Interaction)",
-    exampleDrugs: ["Ibuprofen", "Aspirin", "Diclofenac", "Naproxen"],
-    reason: "Combining NSAIDs with blood thinners markedly increases serious bleeding risk.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Anticoagulant Interaction",
-  },
-  {
-    key: "ace_inhibitor",
-    factorType: "medication",
-    drugClass: "Potassium Supplements & NSAIDs",
-    exampleDrugs: ["Potassium Chloride", "Spironolactone", "Ibuprofen", "Diclofenac"],
-    reason: "Combined use risks elevated potassium (hyperkalaemia) or reduced kidney function.",
-    severity: "MODERATE",
-    sourceLabel: "Offline Rule: ACE Inhibitor Interaction",
-  },
-  {
-    key: "beta_agonist",
-    factorType: "medication",
-    drugClass: "Beta-Blockers (Antagonises Reliever Inhaler)",
-    exampleDrugs: ["Propranolol", "Atenolol", "Carvedilol"],
-    reason: "Beta-blockers oppose the bronchodilator effect of Salbutamol/Albuterol relievers.",
-    severity: "HIGH",
-    sourceLabel: "Offline Rule: Inhaler Interaction",
-  },
-];
 
 /**
  * Deterministically builds a proactive incompatibility watchlist from the patient's
- * recorded allergies, chronic conditions, and medications. Works 100% offline.
+ * recorded allergies, chronic conditions, and medications. Deduplicates by `group.id`
+ * and merges overlapping triggers into one card to prevent duplicate React keys.
  */
 export function getIncompatibleDrugsForPatient(
   patient: PatientDrugContext
 ): IncompatibleDrugGroup[] {
   const factors = normalisePatientFactors(patient);
-  const results: IncompatibleDrugGroup[] = [];
-  const seen = new Set<string>();
+  const byId = new Map<string, IncompatibleDrugGroup>();
 
   for (const factor of factors) {
     for (const tpl of WATCHLIST_TEMPLATES) {
       if (tpl.factorType !== factor.factorType) continue;
       if (!factor.keys.includes(tpl.key)) continue;
 
-      const dedupeKey = `${factor.factorType}:${factor.originalLabel.toLowerCase()}:${tpl.drugClass}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
+      const id = `${tpl.factorType}-${tpl.key}-${tpl.drugClass
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")}`;
 
-      results.push({
-        id: `${tpl.factorType}-${tpl.key}-${tpl.drugClass.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      const existing = byId.get(id);
+      if (existing) {
+        existing.matchedFactor = mergeTriggerLabel(
+          existing.matchedFactor,
+          factor.originalLabel
+        );
+        if (tpl.severity === "HIGH") {
+          existing.severity = "HIGH";
+        }
+        continue;
+      }
+
+      byId.set(id, {
+        id,
         factorType: factor.factorType,
         matchedFactor: factor.originalLabel,
         drugClass: tpl.drugClass,
-        exampleDrugs: tpl.exampleDrugs,
+        exampleDrugs: [...tpl.exampleDrugs],
         reason: tpl.reason,
         severity: tpl.severity,
         sourceLabel: tpl.sourceLabel,
@@ -853,7 +274,7 @@ export function getIncompatibleDrugsForPatient(
     }
   }
 
-  return results.sort((a, b) => {
+  return Array.from(byId.values()).sort((a, b) => {
     if (a.severity !== b.severity) return a.severity === "HIGH" ? -1 : 1;
     const order = { allergy: 0, condition: 1, medication: 2 };
     return order[a.factorType] - order[b.factorType];

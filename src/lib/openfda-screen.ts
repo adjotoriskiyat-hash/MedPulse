@@ -22,7 +22,13 @@ export interface OpenFdaLabelRecord {
   do_not_use?: string[];
   warnings?: string[];
   warnings_and_cautions?: string[];
+  precautions?: string[];
+  general_precautions?: string[];
+  use_in_specific_populations?: string[];
+  pregnancy?: string[];
   ask_a_doctor?: string[];
+  ask_a_doctor_or_pharmacist?: string[];
+  when_using?: string[];
   drug_interactions?: string[];
 }
 
@@ -65,10 +71,34 @@ const LABEL_SECTIONS: LabelSectionSpec[] = [
     allowedTypes: ["allergy", "condition", "medication"],
   },
   {
+    id: "PRECAUTIONS",
+    label: "OpenFDA Drug Label — Precautions",
+    severity: "MODERATE",
+    getText: (r) =>
+      [...(r.precautions ?? []), ...(r.general_precautions ?? [])].join(" "),
+    allowedTypes: ["allergy", "condition", "medication"],
+  },
+  {
+    id: "SPECIFIC_POPULATIONS",
+    label: "OpenFDA Drug Label — Specific Populations",
+    severity: "MODERATE",
+    getText: (r) =>
+      [...(r.use_in_specific_populations ?? []), ...(r.pregnancy ?? [])].join(" "),
+    allowedTypes: ["allergy", "condition", "medication"],
+  },
+  {
     id: "ASK_A_DOCTOR",
     label: "OpenFDA Drug Label — Ask a Doctor",
     severity: "MODERATE",
-    getText: (r) => (r.ask_a_doctor ?? []).join(" "),
+    getText: (r) =>
+      [...(r.ask_a_doctor ?? []), ...(r.ask_a_doctor_or_pharmacist ?? [])].join(" "),
+    allowedTypes: ["allergy", "condition", "medication"],
+  },
+  {
+    id: "WHEN_USING",
+    label: "OpenFDA Drug Label — When Using This Product",
+    severity: "MODERATE",
+    getText: (r) => (r.when_using ?? []).join(" "),
     allowedTypes: ["allergy", "condition", "medication"],
   },
   {
@@ -80,7 +110,7 @@ const LABEL_SECTIONS: LabelSectionSpec[] = [
   },
 ];
 
-const SHORT_ALLOWED_TOKENS = new Set(["copd", "ckd", "gerd", "htn"]);
+const SHORT_ALLOWED_TOKENS = new Set(["copd", "ckd", "gerd", "htn", "chf"]);
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -150,7 +180,7 @@ export function cleanFdaText(rawText: string): string {
     .replace(/\.{3,}/g, " ")
     .replace(/[•▪■●]/g, "; ")
     .replace(
-      /^(?:\d+(?:\.\d+)*\s+)?(?:CONTRAINDICATIONS|BOXED WARNING|WARNINGS AND PRECAUTIONS|WARNINGS|PRECAUTIONS|ASK A DOCTOR|DRUG INTERACTIONS|INDICATIONS AND USAGE)\s*:?\s*/i,
+      /^(?:\d+(?:\.\d+)*\s+)?(?:CONTRAINDICATIONS|BOXED WARNING|WARNINGS AND PRECAUTIONS|WARNINGS|GENERAL PRECAUTIONS|PRECAUTIONS|USE IN SPECIFIC POPULATIONS|PREGNANCY|ASK A DOCTOR OR PHARMACIST|ASK A DOCTOR|WHEN USING THIS PRODUCT|WHEN USING|DRUG INTERACTIONS|INDICATIONS AND USAGE)\s*:?\s*/i,
       ""
     )
     .replace(/\s+([.,;:])/g, "$1")
@@ -520,6 +550,11 @@ export function selectBestOpenFdaLabel(
     if (record.contraindications?.length) score += 4;
     if (record.openfda?.pharm_class_epc?.length) score += 3;
     if (record.boxed_warning?.length) score += 2;
+    if (record.precautions?.length || record.general_precautions?.length) score += 2;
+    if (record.warnings_and_cautions?.length) score += 2;
+    if (record.ask_a_doctor?.length || record.ask_a_doctor_or_pharmacist?.length) score += 2;
+    if (record.use_in_specific_populations?.length || record.pregnancy?.length) score += 1;
+    if (record.warnings?.length) score += 1;
     if (productType.includes("PRESCRIPTION")) score += 2;
     if (routes.includes("ORAL") || routes.includes("RESPIRATORY")) score += 1;
 
