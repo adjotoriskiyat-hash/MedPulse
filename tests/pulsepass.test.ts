@@ -14,7 +14,17 @@ import {
   type PersistedAlarmState,
 } from "@/lib/alarm-storage";
 import { createDemoPatient, DEMO_PATIENT_ID, DEMO_PATIENT_PIN } from "@/lib/demo-patient";
-import { evaluateDrugSafety, NO_CONFLICT_DISCLAIMER } from "@/lib/drug-rules";
+import {
+  evaluateDrugSafety,
+  getIncompatibleDrugsForPatient,
+  NO_CONFLICT_DISCLAIMER,
+  resolveDrugAlias,
+} from "@/lib/drug-rules";
+import {
+  mergeDrugConflicts,
+  screenOpenFdaLabelAgainstPatient,
+  type OpenFdaLabelRecord,
+} from "@/lib/openfda-screen";
 import {
   createPulseAlert,
   listAuditEvents,
@@ -111,6 +121,142 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       expect(events).toHaveLength(1);
       expect(events[0].eventType).toBe("CLINICIAN_OVERRIDE");
       expect(events[0].clinicianName).toBe("Dr. Ngozi Eze");
+    });
+
+    it("builds a proactive condition/allergy incompatibility watchlist and updates dynamically when conditions change", () => {
+      const demo = createDemoPatient();
+      const baseWatchlist = getIncompatibleDrugsForPatient(demo);
+
+      expect(
+        baseWatchlist.some(
+          (g) => g.factorType === "allergy" && g.matchedFactor === "Penicillin"
+        )
+      ).toBe(true);
+      expect(
+        baseWatchlist.some(
+          (g) => g.factorType === "allergy" && g.matchedFactor === "Ibuprofen"
+        )
+      ).toBe(true);
+      expect(
+        baseWatchlist.some(
+          (g) =>
+            g.factorType === "condition" &&
+            g.matchedFactor === "Moderate Persistent Asthma" &&
+            g.drugClass.includes("Beta-Blockers")
+        )
+      ).toBe(true);
+
+      // Adding Peptic Ulcer and Hypertension dynamically expands the watchlist offline
+      const updatedPatient = {
+        ...demo,
+        chronicConditions: [...demo.chronicConditions, "Peptic Ulcer", "Hypertension"],
+      };
+      const updatedWatchlist = getIncompatibleDrugsForPatient(updatedPatient);
+      expect(
+        updatedWatchlist.some(
+          (g) =>
+            g.factorType === "condition" &&
+            g.matchedFactor === "Peptic Ulcer" &&
+            g.exampleDrugs.includes("Diclofenac")
+        )
+      ).toBe(true);
+      expect(
+        updatedWatchlist.some(
+          (g) =>
+            g.factorType === "condition" &&
+            g.matchedFactor === "Hypertension" &&
+            g.exampleDrugs.includes("Pseudoephedrine")
+        )
+      ).toBe(true);
+    });
+
+    it("resolves UK/Nigerian drug aliases and triggers accurate conflicts for Augmentin, Cataflam/Diclofenac, Aspirin, and Atenolol", () => {
+      expect(resolveDrugAlias("Paracetamol").resolved).toBe("acetaminophen");
+      expect(resolveDrugAlias("Panadol").resolved).toBe("acetaminophen");
+      expect(resolveDrugAlias("Salbutamol").resolved).toBe("albuterol");
+      expect(resolveDrugAlias("Ventolin").resolved).toBe("albuterol");
+      expect(resolveDrugAlias("Augmentin").resolved).toBe("amoxicillin clavulanate");
+      expect(resolveDrugAlias("Cataflam").resolved).toBe("diclofenac");
+      expect(resolveDrugAlias("Flagyl").resolved).toBe("metronidazole");
+
+      const demo = createDemoPatient();
+
+      const augmentin = evaluateDrugSafety("Augmentin", demo);
+      expect(augmentin.hasConflicts).toBe(true);
+      expect(
+        augmentin.conflicts.some((c) => c.ruleId === "ALLERGY_PENICILLIN_BETA_LACTAM")
+      ).toBe(true);
+
+      const cataflam = evaluateDrugSafety("Cataflam", demo);
+      expect(cataflam.hasConflicts).toBe(true);
+      expect(
+        cataflam.conflicts.some((c) => c.ruleId === "CONDITION_NSAID_ASTHMA")
+      ).toBe(true);
+
+      const aspirin = evaluateDrugSafety("Aspirin", demo);
+      expect(aspirin.hasConflicts).toBe(true);
+      expect(
+        aspirin.conflicts.some((c) => c.ruleId === "CONDITION_NSAID_ASTHMA")
+      ).toBe(true);
+
+      const atenolol = evaluateDrugSafety("Atenolol", demo);
+      expect(atenolol.hasConflicts).toBe(true);
+      expect(
+        atenolol.conflicts.some((c) => c.ruleId === "CONDITION_BETA_BLOCKER_ASTHMA")
+      ).toBe(true);
+    });
+
+    it("actively screens OpenFDA label contraindications/warnings for unlisted drugs and enforces disclaimer when no match exists", () => {
+      const demo = createDemoPatient();
+      // Unlisted drug not hardcoded in local rules, but its FDA label contraindicates asthma/bronchospasm
+      const localCheck = evaluateDrugSafety("Zanamivir", demo);
+      expect(localCheck.hasConflicts).toBe(false);
+      expect(localCheck.disclaimer).toBe(NO_CONFLICT_DISCLAIMER);
+
+      const mockFdaLabel: OpenFdaLabelRecord = {
+        openfda: {
+          generic_name: ["ZANAMIVIR"],
+          brand_name: ["RELENZA"],
+        },
+        contraindications: [
+          "Contraindicated in patients with underlying airways disease such as asthma or COPD due to risk of serious bronchospasm.",
+        ],
+        warnings: [
+          "Fatal bronchospasm has been reported in asthmatic patients receiving inhaled zanamivir.",
+        ],
+      };
+
+      const fdaConflicts = screenOpenFdaLabelAgainstPatient(
+        mockFdaLabel,
+        "Zanamivir",
+        demo
+      );
+      expect(fdaConflicts.length).toBeGreaterThan(0);
+      expect(fdaConflicts[0].origin).toBe("openfda");
+      expect(fdaConflicts[0].severity).toBe("HIGH");
+      expect(fdaConflicts[0].matchedFactor).toBe("Moderate Persistent Asthma");
+      expect(fdaConflicts[0].sourceLabel).toBe(
+        "OpenFDA Drug Label — Contraindications"
+      );
+      expect(fdaConflicts[0].excerpt?.toLowerCase()).toContain("asthma");
+
+      const merged = mergeDrugConflicts(localCheck.conflicts, fdaConflicts);
+      expect(merged.length).toBeGreaterThan(0);
+
+      // Clean FDA label with no patient condition/allergy overlap returns 0 conflicts & preserves disclaimer
+      const cleanLabel: OpenFdaLabelRecord = {
+        openfda: { generic_name: ["LORATADINE"] },
+        warnings: ["Ask a doctor before use if you have liver or kidney disease."],
+      };
+      const cleanFdaConflicts = screenOpenFdaLabelAgainstPatient(
+        cleanLabel,
+        "Loratadine",
+        demo
+      );
+      expect(cleanFdaConflicts).toHaveLength(0);
+      expect(evaluateDrugSafety("Loratadine", demo).disclaimer).toBe(
+        NO_CONFLICT_DISCLAIMER
+      );
     });
   });
 

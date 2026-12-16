@@ -1,8 +1,17 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { evaluateDrugSafety } from "@/lib/drug-rules";
+import {
+  evaluateDrugSafety,
+  NO_CONFLICT_DISCLAIMER,
+  resolveDrugAlias,
+} from "@/lib/drug-rules";
+import {
+  mergeDrugConflicts,
+  screenOpenFdaLabelAgainstPatient,
+  type OpenFdaLabelRecord,
+} from "@/lib/openfda-screen";
 import { getPatientById } from "@/lib/repositories/patients-repo";
-import type { OpenFdaSummary } from "@/lib/types";
+import type { DrugConflict, OpenFdaSummary } from "@/lib/types";
 
 const lookupSchema = z.object({
   query: z.string().trim().min(1, "Enter a medication name").max(120),
@@ -25,57 +34,91 @@ const lookupSchema = z.object({
   includeOpenFda: z.boolean().default(true),
 });
 
-async function fetchOpenFdaLabel(drugQuery: string): Promise<OpenFdaSummary> {
-  const safeTerm = drugQuery.replace(/[^a-zA-Z0-9\s-]/g, "").trim();
-  if (!safeTerm) {
-    return { status: "not_found" };
-  }
+async function queryOpenFdaTerm(term: string): Promise<{
+  status: "matched" | "not_found" | "unavailable";
+  record?: OpenFdaLabelRecord;
+}> {
+  const safeTerm = term.replace(/[^a-zA-Z0-9\s-]/g, "").trim();
+  if (!safeTerm) return { status: "not_found" };
 
-  const encoded = encodeURIComponent(
-    `openfda.generic_name:"${safeTerm}"+openfda.brand_name:"${safeTerm}"`
-  );
-  const url = `https://api.fda.gov/drug/label.json?search=${encoded}&limit=1`;
+  const quoted = encodeURIComponent(`"${safeTerm}"`);
+  const searchClause = [
+    `openfda.generic_name:${quoted}`,
+    `openfda.brand_name:${quoted}`,
+    `openfda.substance_name:${quoted}`,
+  ].join("+OR+");
+  const url = `https://api.fda.gov/drug/label.json?search=${searchClause}&limit=1`;
 
   try {
     const response = await fetch(url, {
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(4000),
       headers: { Accept: "application/json" },
     });
+    if (response.status === 404) return { status: "not_found" };
+    if (!response.ok) return { status: "unavailable" };
 
-    if (response.status === 404) {
-      return { status: "not_found" };
-    }
-    if (!response.ok) {
-      return { status: "unavailable" };
-    }
-
-    const payload = (await response.json()) as {
-      results?: Array<{
-        openfda?: { brand_name?: string[]; generic_name?: string[] };
-        warnings?: string[];
-        warnings_and_cautions?: string[];
-        boxed_warning?: string[];
-      }>;
-    };
+    const payload = (await response.json()) as { results?: OpenFdaLabelRecord[] };
     const first = payload.results?.[0];
-    if (!first) {
-      return { status: "not_found" };
-    }
-
-    const rawWarning = first.warnings?.[0] ?? first.warnings_and_cautions?.[0] ?? "";
-    const rawBoxed = first.boxed_warning?.[0] ?? "";
-
-    return {
-      status: "matched",
-      brandName: first.openfda?.brand_name?.[0],
-      genericName: first.openfda?.generic_name?.[0],
-      warningsSnippet: rawWarning ? rawWarning.slice(0, 320).trim() : undefined,
-      boxedWarningSnippet: rawBoxed ? rawBoxed.slice(0, 260).trim() : undefined,
-      sourceUrl: "https://open.fda.gov/apis/drug/label/",
-    };
+    if (!first) return { status: "not_found" };
+    return { status: "matched", record: first };
   } catch {
     return { status: "unavailable" };
   }
+}
+
+async function fetchAndScreenOpenFda(
+  rawQuery: string,
+  resolvedQuery: string,
+  patientContext: {
+    allergies: string[];
+    chronicConditions: string[];
+    medications: { name: string; dosage: string; frequency: string }[];
+  }
+): Promise<{ summary: OpenFdaSummary; conflicts: DrugConflict[] }> {
+  const candidates = Array.from(
+    new Set([resolvedQuery, rawQuery, resolvedQuery.split(" ")[0]].filter(Boolean))
+  );
+
+  let lastStatus: "not_found" | "unavailable" = "not_found";
+
+  for (const term of candidates) {
+    const result = await queryOpenFdaTerm(term);
+    if (result.status === "matched" && result.record) {
+      const record = result.record;
+      const conflicts = screenOpenFdaLabelAgainstPatient(
+        record,
+        rawQuery,
+        patientContext
+      );
+      const rawWarning =
+        record.warnings?.[0] ?? record.warnings_and_cautions?.[0] ?? "";
+      const rawBoxed = record.boxed_warning?.[0] ?? "";
+
+      return {
+        conflicts,
+        summary: {
+          status: "matched",
+          resolvedQuery: term,
+          brandName: record.openfda?.brand_name?.[0],
+          genericName: record.openfda?.generic_name?.[0],
+          pharmClasses: record.openfda?.pharm_class_epc?.slice(0, 3),
+          warningsSnippet: rawWarning ? rawWarning.slice(0, 320).trim() : undefined,
+          boxedWarningSnippet: rawBoxed ? rawBoxed.slice(0, 260).trim() : undefined,
+          matchedConflictCount: conflicts.length,
+          sourceUrl: "https://open.fda.gov/apis/drug/label/",
+        },
+      };
+    }
+    if (result.status === "unavailable") {
+      lastStatus = "unavailable";
+      break;
+    }
+  }
+
+  return {
+    conflicts: [],
+    summary: { status: lastStatus, resolvedQuery },
+  };
 }
 
 export async function POST(request: Request) {
@@ -96,7 +139,7 @@ export async function POST(request: Request) {
       medications: [],
     };
 
-    if (patientId) {
+    if (!patientSnapshot && patientId) {
       const { patient } = await getPatientById(patientId);
       if (patient) {
         profileContext = {
@@ -107,14 +150,31 @@ export async function POST(request: Request) {
       }
     }
 
+    const { resolved } = resolveDrugAlias(query);
     const localResult = evaluateDrugSafety(query, profileContext);
-    const openFda: OpenFdaSummary = includeOpenFda
-      ? await fetchOpenFdaLabel(query)
-      : { status: "skipped_offline" };
+
+    let openFdaSummary: OpenFdaSummary = { status: "skipped_offline" };
+    let openFdaConflicts: DrugConflict[] = [];
+
+    if (includeOpenFda) {
+      const fda = await fetchAndScreenOpenFda(query, resolved, profileContext);
+      openFdaSummary = fda.summary;
+      openFdaConflicts = fda.conflicts;
+    }
+
+    const mergedConflicts = mergeDrugConflicts(
+      localResult.conflicts,
+      openFdaConflicts
+    );
 
     return NextResponse.json({
-      ...localResult,
-      openFda,
+      query: localResult.query,
+      resolvedQuery: localResult.resolvedQuery,
+      hasConflicts: mergedConflicts.length > 0,
+      conflicts: mergedConflicts,
+      disclaimer: NO_CONFLICT_DISCLAIMER,
+      checkedAt: localResult.checkedAt,
+      openFda: openFdaSummary,
     });
   } catch (error) {
     console.error("POST /api/drugs/lookup failed:", error);

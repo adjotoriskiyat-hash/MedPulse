@@ -53,24 +53,42 @@ export interface VitalReading {
 
 export interface DrugConflict {
   ruleId: string;
+  origin: "local" | "openfda";
   severity: "HIGH" | "MODERATE";
   matchedCategory: string;
+  matchedFactor: string;
   matchedTrigger: string;
   reason: string;
+  sourceLabel: string;
+  excerpt?: string;
+}
+
+export interface IncompatibleDrugGroup {
+  id: string;
+  factorType: "condition" | "allergy" | "medication";
+  matchedFactor: string;
+  drugClass: string;
+  exampleDrugs: string[];
+  reason: string;
+  severity: "HIGH" | "MODERATE";
   sourceLabel: string;
 }
 
 export interface OpenFdaSummary {
   status: "matched" | "not_found" | "unavailable" | "skipped_offline";
+  resolvedQuery?: string;
   brandName?: string;
   genericName?: string;
+  pharmClasses?: string[];
   warningsSnippet?: string;
   boxedWarningSnippet?: string;
+  matchedConflictCount?: number;
   sourceUrl?: string;
 }
 
 export interface DrugLookupResult {
   query: string;
+  resolvedQuery?: string;
   hasConflicts: boolean;
   conflicts: DrugConflict[];
   disclaimer: string;
