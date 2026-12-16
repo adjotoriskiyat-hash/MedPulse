@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Activity, FileHeart, LayoutDashboard, QrCode, ShieldAlert } from "lucide-react";
 import { useVitalsSync } from "@/hooks/useVitalsSync";
+import { hasActiveServerSimulatedAlert, loadPersistedAlarm } from "@/lib/alarm-storage";
 import { createDemoPatient } from "@/lib/demo-patient";
 import { getLatestLocalPatient, savePatientLocally } from "@/lib/db";
 import type { PatientProfile, VitalReading } from "@/lib/types";
@@ -42,18 +43,31 @@ export function PulsePassWorkspace() {
   useEffect(() => {
     void (async () => {
       const local = await getLatestLocalPatient();
-      if (local) setPatient(local);
-      await refreshQueueCount();
-      if (navigator.onLine) {
-        try {
-          const res = await fetch("/api/patients", { cache: "no-store" });
-          if (res.ok) {
-            const data = (await res.json()) as { mode?: "mongodb" | "memory" };
-            if (data.mode) setStorageMode(data.mode);
-          }
-        } catch {
-          // Offline or transient error; local IndexedDB stays authoritative.
+      if (local) {
+        setPatient(local);
+        const savedAlarm = loadPersistedAlarm(local.patientId);
+        if (savedAlarm) {
+          setAlarmStage(savedAlarm.phase === "ESCALATED" ? "ESCALATED" : "GRACE_COUNTDOWN");
+          setSimulatorVisited(true);
         }
+      }
+      await refreshQueueCount();
+      if (!navigator.onLine) return;
+      try {
+        const [patientsRes, hasActive] = await Promise.all([
+          fetch("/api/patients", { cache: "no-store" }),
+          local ? hasActiveServerSimulatedAlert(local.patientId) : Promise.resolve(false),
+        ]);
+        if (patientsRes.ok) {
+          const data = (await patientsRes.json()) as { mode?: "mongodb" | "memory" };
+          if (data.mode) setStorageMode(data.mode);
+        }
+        if (hasActive) {
+          setAlarmStage("ESCALATED");
+          setSimulatorVisited(true);
+        }
+      } catch {
+        // Offline or transient error; local IndexedDB stays authoritative.
       }
     })();
   }, [refreshQueueCount]);
@@ -74,10 +88,7 @@ export function PulsePassWorkspace() {
           body: JSON.stringify({ loadDemo: true }),
         });
         if (res.ok) {
-          const data = (await res.json()) as {
-            patient: PatientProfile;
-            mode?: "mongodb" | "memory";
-          };
+          const data = (await res.json()) as { patient: PatientProfile; mode?: "mongodb" | "memory" };
           if (data.mode) setStorageMode(data.mode);
           await savePatientLocally(data.patient);
           setPatient(data.patient);

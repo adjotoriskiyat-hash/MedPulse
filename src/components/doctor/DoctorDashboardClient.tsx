@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, ClipboardList, LayoutDashboard } from "lucide-react";
+import { getSharedAlarmAudio } from "@/lib/alarm-audio";
+import { clearPersistedAlarm } from "@/lib/alarm-storage";
 import { broadcastPulseMessage, subscribePulseMessages } from "@/lib/broadcast";
 import { DEMO_PATIENT_ID } from "@/lib/demo-patient";
 import type { AccessLogEntry, AuditEventRecord, PulseAlertRecord, VitalReading } from "@/lib/types";
@@ -96,6 +98,8 @@ export function DoctorDashboardClient({
       if (msg.type === "ALERT_ESCALATED") {
         setAlerts((prev) => [msg.alert, ...prev.filter((a) => a.alertId !== msg.alert.alertId)]);
       } else if (msg.type === "ALERT_ACKNOWLEDGED") {
+        getSharedAlarmAudio().stop();
+        clearPersistedAlarm();
         setAlerts((prev) =>
           prev.map((a) =>
             a.alertId === msg.alertId
@@ -112,6 +116,8 @@ export function DoctorDashboardClient({
   const handleAcknowledge = async (alertId: string) => {
     const now = new Date().toISOString();
     const actor = "Clinician / Family Responder";
+    getSharedAlarmAudio().stop();
+    clearPersistedAlarm();
     setAlerts((prev) =>
       prev.map((a) => (a.alertId === alertId ? { ...a, status: "ACKNOWLEDGED", acknowledgedBy: actor, acknowledgedAt: now } : a))
     );

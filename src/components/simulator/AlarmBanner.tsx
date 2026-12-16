@@ -1,6 +1,6 @@
 "use client";
 
-import { BellRing, CheckCircle2, HeartPulse, Phone, ShieldCheck } from "lucide-react";
+import { BellRing, CheckCircle2, HeartPulse, Phone, ShieldCheck, Volume2 } from "lucide-react";
 import type { EmergencyContact, SmartActionPlan } from "@/lib/types";
 
 export type AlarmStage = "IDLE" | "GRACE_COUNTDOWN" | "ESCALATED";
@@ -11,6 +11,8 @@ interface AlarmBannerProps {
   triggerReason: string;
   actionPlan: SmartActionPlan;
   emergencyContacts?: EmergencyContact[];
+  audioSuspended?: boolean;
+  onResumeAudio?: () => void;
   onUserOkay: () => void;
   onHelpArrived: () => void;
 }
@@ -21,6 +23,8 @@ export function AlarmBanner({
   triggerReason,
   actionPlan,
   emergencyContacts = [],
+  audioSuspended = false,
+  onResumeAudio,
   onUserOkay,
   onHelpArrived,
 }: AlarmBannerProps) {
@@ -52,10 +56,20 @@ export function AlarmBanner({
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {audioSuspended && onResumeAudio && (
+            <button
+              type="button"
+              onClick={onResumeAudio}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#123B43] px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#19343A]"
+            >
+              <Volume2 className="h-4 w-4" />
+              Tap to Resume Alarm Sound
+            </button>
+          )}
           <button
             type="button"
             onClick={onUserOkay}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#066569]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#087E83] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#06686C]"
           >
             <CheckCircle2 className="h-4 w-4" />
             I&apos;m Okay — Stop Alarm

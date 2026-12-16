@@ -418,6 +418,66 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       expect(pollData.mode).toBe("memory");
     });
 
+    it("keeps an unacknowledged active alert ACTIVE across repeated polls until explicitly acknowledged", async () => {
+      const demo = createDemoPatient();
+      const { alert } = await createPulseAlert({
+        alertId: "alert-persist-001",
+        patientId: DEMO_PATIENT_ID,
+        patientName: demo.name,
+        triggerReason: "Low SpO2 (86% < 92%) · Severe Tachycardia (138 BPM > 125)",
+        consecutiveAbnormalCount: 3,
+        latestVital: {
+          pulseBpm: 138,
+          spo2Pct: 86,
+          systolicBp: 132,
+          diastolicBp: 84,
+          deviceTimestamp: new Date().toISOString(),
+        },
+        smartActionPlan: demo.smartActionPlan,
+        isSimulated: true,
+        simulationSessionId: "sim-route-switch-session",
+      });
+
+      // Repeated hydration polls before explicit acknowledgement must keep seeing ACTIVE
+      for (let i = 0; i < 2; i += 1) {
+        const pollRes = await listAlertsRoute(
+          new Request(
+            `http://localhost/api/alerts?simulated=true&patientId=${DEMO_PATIENT_ID}`
+          )
+        );
+        expect(pollRes.status).toBe(200);
+        const pollData = (await pollRes.json()) as {
+          alerts: Array<{ alertId: string; status: string }>;
+        };
+        const activeMatch = pollData.alerts.find((a) => a.alertId === alert.alertId);
+        expect(activeMatch?.status).toBe("ACTIVE");
+      }
+
+      // Explicit acknowledgement clears the active state cleanly
+      const ackRes = await ackAlertRoute(
+        new Request(`http://localhost/api/alerts/${alert.alertId}/ack`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ acknowledgedBy: "Clinician / Family Responder" }),
+        }),
+        { params: Promise.resolve({ id: alert.alertId }) }
+      );
+      expect(ackRes.status).toBe(200);
+
+      const afterAckRes = await listAlertsRoute(
+        new Request(
+          `http://localhost/api/alerts?simulated=true&patientId=${DEMO_PATIENT_ID}`
+        )
+      );
+      const afterAckData = (await afterAckRes.json()) as {
+        alerts: Array<{ alertId: string; status: string }>;
+      };
+      expect(afterAckData.alerts.some((a) => a.status === "ACTIVE")).toBe(false);
+      expect(
+        afterAckData.alerts.find((a) => a.alertId === alert.alertId)?.status
+      ).toBe("ACKNOWLEDGED");
+    });
+
     it("includes chronic conditions and emergency contacts in Stage 2 unlock payload", async () => {
       const { token } = await createClinicPass(DEMO_PATIENT_ID);
       const unlocked = await unlockStageTwoWithPin(token, DEMO_PATIENT_PIN);

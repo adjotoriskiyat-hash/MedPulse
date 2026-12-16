@@ -97,6 +97,8 @@ export function PulseGuardTab({
         triggerReason={sim.triggerReason}
         actionPlan={patient.smartActionPlan}
         emergencyContacts={patient.emergencyContacts}
+        audioSuspended={sim.audioSuspended}
+        onResumeAudio={() => void sim.resumeAlarmAudio()}
         onUserOkay={() => void sim.acknowledge("Patient (I'm Okay)")}
         onHelpArrived={() => void sim.acknowledge("Responder (Help Has Arrived)")}
       />

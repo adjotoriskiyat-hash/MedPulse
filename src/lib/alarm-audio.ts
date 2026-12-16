@@ -13,6 +13,10 @@ export class PulseAlarmAudio {
     return this.active;
   }
 
+  public isSuspended(): boolean {
+    return Boolean(this.active && (!this.audioCtx || this.audioCtx.state === "suspended"));
+  }
+
   public unlock(): void {
     if (typeof window === "undefined") return;
     const AudioCtx =
@@ -25,13 +29,31 @@ export class PulseAlarmAudio {
       this.audioCtx = new AudioCtx();
     }
     if (this.audioCtx.state === "suspended") {
-      void this.audioCtx.resume();
+      void this.audioCtx.resume().catch(() => {});
     }
   }
 
-  public start(): void {
-    if (typeof window === "undefined" || this.active) return;
+  public async resumeAudio(): Promise<boolean> {
     this.unlock();
+    if (!this.audioCtx) return false;
+    if (this.audioCtx.state === "suspended") {
+      try {
+        await this.audioCtx.resume();
+      } catch {
+        return false;
+      }
+    }
+    const running = this.audioCtx.state === "running";
+    if (running && this.active) {
+      this.playTwoToneChime();
+    }
+    return running;
+  }
+
+  public start(): void {
+    if (typeof window === "undefined") return;
+    this.unlock();
+    if (this.active) return;
     this.active = true;
     this.playTwoToneChime();
     this.intervalId = setInterval(() => {
@@ -92,4 +114,22 @@ export class PulseAlarmAudio {
     oscillator.start(startTime);
     oscillator.stop(startTime + duration + 0.02);
   }
+}
+
+declare global {
+  var __pulsepassSharedAlarmAudio: PulseAlarmAudio | undefined;
+}
+
+/**
+ * Module/window singleton so the repeating alarm chime continues uninterrupted
+ * when navigating between Patient View (/) and Doctor View (/doctor) in the same tab.
+ */
+export function getSharedAlarmAudio(): PulseAlarmAudio {
+  if (typeof window === "undefined") {
+    return new PulseAlarmAudio();
+  }
+  if (!window.__pulsepassSharedAlarmAudio) {
+    window.__pulsepassSharedAlarmAudio = new PulseAlarmAudio();
+  }
+  return window.__pulsepassSharedAlarmAudio;
 }
