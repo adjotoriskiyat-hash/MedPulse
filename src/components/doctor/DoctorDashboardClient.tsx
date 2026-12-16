@@ -2,19 +2,25 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { BellRing, ClipboardList, LayoutDashboard } from "lucide-react";
+import { useDoctorAlarmBridge } from "@/hooks/useDoctorAlarmBridge";
 import { getSharedAlarmAudio } from "@/lib/alarm-audio";
-import { clearPersistedAlarm } from "@/lib/alarm-storage";
+import {
+  clearPersistedAlarm,
+  loadPersistedAlarm,
+  shouldClearStaleLocalAlarm,
+} from "@/lib/alarm-storage";
 import { broadcastPulseMessage, subscribePulseMessages } from "@/lib/broadcast";
 import { DEMO_PATIENT_ID } from "@/lib/demo-patient";
 import type { AccessLogEntry, AuditEventRecord, PulseAlertRecord, VitalReading } from "@/lib/types";
 import { AppHeader } from "../AppHeader";
 import { AppShell, type ShellNavItem } from "../AppShell";
 import { SimulationBanner } from "../SimulationBanner";
+import { VitalMetricsStrip } from "../simulator/VitalMetricsStrip";
 import { VitalsChart } from "../simulator/VitalsChart";
 import { AlertCardList } from "./AlertCardList";
 import { DoctorActivityPanel } from "./DoctorActivityPanel";
 import { DoctorKpiStrip } from "./DoctorKpiStrip";
-import { VitalMetricsStrip } from "../simulator/VitalMetricsStrip";
+import { DoctorPreAlertBanner } from "./DoctorPreAlertBanner";
 
 interface DoctorDashboardClientProps {
   patientId?: string;
@@ -46,6 +52,16 @@ export function DoctorDashboardClient({
     };
   }, []);
 
+  const handleBridgeEscalated = useCallback((alert: PulseAlertRecord) => {
+    setAlerts((prev) => [alert, ...prev.filter((a) => a.alertId !== alert.alertId)]);
+  }, []);
+
+  const { preAlert, dismissPreAlert } = useDoctorAlarmBridge(
+    patientId,
+    browserOffline,
+    handleBridgeEscalated
+  );
+
   const pollServer = useCallback(async () => {
     try {
       const [alertsRes, vitalsRes, passRes, auditRes] = await Promise.all([
@@ -57,6 +73,11 @@ export function DoctorDashboardClient({
       if (alertsRes.ok) {
         const data = (await alertsRes.json()) as { alerts: PulseAlertRecord[]; mode?: "mongodb" | "memory" };
         if (data.mode) setStorageMode(data.mode);
+        const saved = loadPersistedAlarm(patientId);
+        if (shouldClearStaleLocalAlarm(saved, data.alerts)) {
+          getSharedAlarmAudio().stop();
+          clearPersistedAlarm();
+        }
         setAlerts((prev) => {
           const map = new Map<string, PulseAlertRecord>();
           for (const a of prev) map.set(a.alertId, a);
@@ -74,12 +95,10 @@ export function DoctorDashboardClient({
         if (data.vitals.length > 0) setVitals(data.vitals);
       }
       if (passRes.ok) {
-        const data = (await passRes.json()) as { accessLogs: AccessLogEntry[] };
-        setAccessLogs(data.accessLogs);
+        setAccessLogs(((await passRes.json()) as { accessLogs: AccessLogEntry[] }).accessLogs);
       }
       if (auditRes.ok) {
-        const data = (await auditRes.json()) as { events: AuditEventRecord[] };
-        setAuditEvents(data.events);
+        setAuditEvents(((await auditRes.json()) as { events: AuditEventRecord[] }).events);
       }
       setLastRefreshed(new Date().toLocaleTimeString());
     } catch {
@@ -156,35 +175,21 @@ export function DoctorDashboardClient({
       }
     >
       <SimulationBanner subtitle="Doctor / Family Dashboard — Displaying simulated TEST MODE alerts and synced simulated vitals isolated from real clinical history." />
-
-      <DoctorKpiStrip
-        activeAlertsCount={activeAlertsCount}
-        totalAlertsCount={alerts.length}
-        syncedVitalsCount={vitals.length}
-        browserOffline={browserOffline}
-        storageMode={storageMode}
-        lastRefreshed={lastRefreshed}
-      />
-
+      <DoctorPreAlertBanner preAlert={preAlert} onDismiss={dismissPreAlert} />
+      <DoctorKpiStrip activeAlertsCount={activeAlertsCount} totalAlertsCount={alerts.length} syncedVitalsCount={vitals.length} browserOffline={browserOffline} storageMode={storageMode} lastRefreshed={lastRefreshed} />
       {(section === "overview" || section === "alerts") && (
         <>
           <AlertCardList alerts={alerts} onRefresh={() => void pollServer()} onAcknowledge={(id) => void handleAcknowledge(id)} />
-          <VitalMetricsStrip
-            latestVital={vitals[vitals.length - 1] ?? null}
-            abnormalStreak={activeAlertsCount > 0 ? 3 : 0}
-          />
+          <VitalMetricsStrip latestVital={vitals[vitals.length - 1] ?? null} abnormalStreak={activeAlertsCount > 0 || preAlert ? 3 : 0} />
           <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#19343A]">Synced Simulated Vital Trends</h3>
-              <span className="rounded-full bg-[#6D28D9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">
-                TEST MODE
-              </span>
+              <span className="rounded-full bg-[#6D28D9] px-2.5 py-0.5 text-[10px] font-bold uppercase text-white">TEST MODE</span>
             </div>
             <VitalsChart vitals={vitals} />
           </div>
         </>
       )}
-
       {(section === "overview" || section === "activity") && (
         <DoctorActivityPanel accessLogs={accessLogs} auditEvents={auditEvents} />
       )}

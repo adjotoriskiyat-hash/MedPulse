@@ -40,37 +40,40 @@ export function PulsePassWorkspace() {
   const { browserOffline, effectiveOffline, queuedCount, syncStatus, lastSyncNote, refreshQueueCount, syncPendingVitals, handleVitalEnqueued } =
     useVitalsSync(networkBlackout, setStorageMode);
 
+  const syncAlarmStateForPatient = useCallback(async (patientId: string) => {
+    const savedAlarm = loadPersistedAlarm(patientId);
+    if (savedAlarm) {
+      setAlarmStage(savedAlarm.phase === "ESCALATED" ? "ESCALATED" : "GRACE_COUNTDOWN");
+      setSimulatorVisited(true);
+    }
+    if (!navigator.onLine) return;
+    const hasActive = await hasActiveServerSimulatedAlert(patientId);
+    if (hasActive) {
+      setAlarmStage("ESCALATED");
+      setSimulatorVisited(true);
+    }
+  }, []);
+
   useEffect(() => {
     void (async () => {
       const local = await getLatestLocalPatient();
       if (local) {
         setPatient(local);
-        const savedAlarm = loadPersistedAlarm(local.patientId);
-        if (savedAlarm) {
-          setAlarmStage(savedAlarm.phase === "ESCALATED" ? "ESCALATED" : "GRACE_COUNTDOWN");
-          setSimulatorVisited(true);
-        }
+        await syncAlarmStateForPatient(local.patientId);
       }
       await refreshQueueCount();
       if (!navigator.onLine) return;
       try {
-        const [patientsRes, hasActive] = await Promise.all([
-          fetch("/api/patients", { cache: "no-store" }),
-          local ? hasActiveServerSimulatedAlert(local.patientId) : Promise.resolve(false),
-        ]);
+        const patientsRes = await fetch("/api/patients", { cache: "no-store" });
         if (patientsRes.ok) {
           const data = (await patientsRes.json()) as { mode?: "mongodb" | "memory" };
           if (data.mode) setStorageMode(data.mode);
-        }
-        if (hasActive) {
-          setAlarmStage("ESCALATED");
-          setSimulatorVisited(true);
         }
       } catch {
         // Offline or transient error; local IndexedDB stays authoritative.
       }
     })();
-  }, [refreshQueueCount]);
+  }, [refreshQueueCount, syncAlarmStateForPatient]);
 
   const selectTab = useCallback((next: TabId) => {
     setActiveTab(next);
@@ -80,6 +83,7 @@ export function PulsePassWorkspace() {
   const handleLoadDemoPatient = async () => {
     setLoadingDemo(true);
     const fallbackDemo = createDemoPatient();
+    let loaded = fallbackDemo;
     try {
       if (!effectiveOffline) {
         const res = await fetch("/api/patients", {
@@ -90,17 +94,15 @@ export function PulsePassWorkspace() {
         if (res.ok) {
           const data = (await res.json()) as { patient: PatientProfile; mode?: "mongodb" | "memory" };
           if (data.mode) setStorageMode(data.mode);
-          await savePatientLocally(data.patient);
-          setPatient(data.patient);
-          setLoadingDemo(false);
-          return;
+          loaded = data.patient;
         }
       }
     } catch {
       // Fallback to local Dexie seeding when offline.
     }
-    await savePatientLocally(fallbackDemo);
-    setPatient(fallbackDemo);
+    await savePatientLocally(loaded);
+    setPatient(loaded);
+    await syncAlarmStateForPatient(loaded.patientId);
     setLoadingDemo(false);
   };
 
@@ -136,63 +138,47 @@ export function PulsePassWorkspace() {
         />
       }
     >
-      {!patient ? (
-        <PatientWelcomeCard
-          loadingDemo={loadingDemo}
-          onLoadDemoPatient={() => void handleLoadDemoPatient()}
-        />
-      ) : (
-        <>
-          {activeTab === "overview" && (
-            <OverviewTab
-              patient={patient}
-              effectiveOffline={effectiveOffline}
-              queuedCount={queuedCount}
-              syncStatus={syncStatus}
-              lastSyncNote={lastSyncNote}
-              liveVital={liveVital}
-              alarmStage={alarmStage}
-              onNavigate={selectTab}
-            />
+          {!patient ? (
+            <PatientWelcomeCard loadingDemo={loadingDemo} onLoadDemoPatient={() => void handleLoadDemoPatient()} />
+          ) : (
+            <>
+              {activeTab === "overview" && (
+                <OverviewTab patient={patient} effectiveOffline={effectiveOffline} queuedCount={queuedCount} syncStatus={syncStatus} lastSyncNote={lastSyncNote} liveVital={liveVital} alarmStage={alarmStage} onNavigate={selectTab} />
+              )}
+              {activeTab === "vault" && (
+                <MedicalVaultTab
+                  patient={patient}
+                  isOffline={effectiveOffline}
+                  onStorageModeDetected={setStorageMode}
+                  onPatientUpdated={async (updated) => {
+                    await savePatientLocally(updated);
+                    setPatient(updated);
+                  }}
+                />
+              )}
+              {activeTab === "drugs" && <DrugSafetyTab patient={patient} isOffline={effectiveOffline} />}
+              {activeTab === "pass" && <ClinicPassTab patient={patient} isOffline={effectiveOffline} />}
+              {simulatorVisited && (
+                <div className={activeTab === "simulator" ? "block" : "hidden"}>
+                  <PulseGuardTab
+                    patient={patient}
+                    isOffline={browserOffline}
+                    networkBlackout={networkBlackout}
+                    queuedCount={queuedCount}
+                    syncStatus={syncStatus}
+                    lastSyncNote={lastSyncNote}
+                    onToggleBlackout={() => setNetworkBlackout((b) => !b)}
+                    onVitalEnqueued={handleVitalEnqueued}
+                    onTriggerSync={syncPendingVitals}
+                    onSnapshotChange={(vital, stage) => {
+                      setLiveVital(vital);
+                      setAlarmStage(stage);
+                    }}
+                  />
+                </div>
+              )}
+            </>
           )}
-          {activeTab === "vault" && (
-            <MedicalVaultTab
-              patient={patient}
-              isOffline={effectiveOffline}
-              onStorageModeDetected={setStorageMode}
-              onPatientUpdated={async (updated) => {
-                await savePatientLocally(updated);
-                setPatient(updated);
-              }}
-            />
-          )}
-          {activeTab === "drugs" && (
-            <DrugSafetyTab patient={patient} isOffline={effectiveOffline} />
-          )}
-          {activeTab === "pass" && (
-            <ClinicPassTab patient={patient} isOffline={effectiveOffline} />
-          )}
-          {simulatorVisited && (
-            <div className={activeTab === "simulator" ? "block" : "hidden"}>
-              <PulseGuardTab
-                patient={patient}
-                isOffline={browserOffline}
-                networkBlackout={networkBlackout}
-                queuedCount={queuedCount}
-                syncStatus={syncStatus}
-                lastSyncNote={lastSyncNote}
-                onToggleBlackout={() => setNetworkBlackout((b) => !b)}
-                onVitalEnqueued={handleVitalEnqueued}
-                onTriggerSync={syncPendingVitals}
-                onSnapshotChange={(vital, stage) => {
-                  setLiveVital(vital);
-                  setAlarmStage(stage);
-                }}
-              />
-            </div>
-          )}
-        </>
-      )}
     </AppShell>
   );
 }

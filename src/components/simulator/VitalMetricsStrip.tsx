@@ -12,9 +12,13 @@ export function VitalMetricsStrip({
   latestVital,
   abnormalStreak,
 }: VitalMetricsStripProps) {
-  const pulseHigh = Boolean(latestVital && latestVital.pulseBpm > 125);
+  const pulseHigh = Boolean(
+    latestVital && (latestVital.pulseBpm > 125 || latestVital.pulseBpm < 45)
+  );
   const spo2Low = Boolean(latestVital && latestVital.spo2Pct < 92);
-  const bpHigh = Boolean(latestVital && latestVital.systolicBp >= 170);
+  const bpHigh = Boolean(
+    latestVital && (latestVital.systolicBp >= 170 || latestVital.diastolicBp >= 105)
+  );
 
   return (
     <div className="grid gap-3.5 sm:grid-cols-3">

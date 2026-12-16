@@ -9,17 +9,21 @@ interface OverviewVitalsRowProps {
 export function OverviewVitalsRow({ latestVital }: OverviewVitalsRowProps) {
   const isSimulated = Boolean(latestVital?.isSimulated);
   const badge = (abnormal: boolean) =>
-    isSimulated
-      ? { label: "TEST", cls: "bg-[#6D28D9] text-white" }
-      : abnormal
-        ? { label: "CHECK", cls: "bg-[#DC2626] text-white" }
-        : { label: "NORMAL", cls: "bg-[#DCFCE7] text-[#15803D]" };
+    !latestVital
+      ? { label: "NO DATA", cls: "bg-[#E2E8F0] text-[#334155]" }
+      : isSimulated
+        ? { label: "TEST", cls: "bg-[#6D28D9] text-white" }
+        : abnormal
+          ? { label: "CHECK", cls: "bg-[#DC2626] text-white" }
+          : { label: "NORMAL", cls: "bg-[#DCFCE7] text-[#15803D]" };
 
   const hrBadge = badge(
     Boolean(latestVital && (latestVital.pulseBpm > 125 || latestVital.pulseBpm < 45))
   );
   const spo2Badge = badge(Boolean(latestVital && latestVital.spo2Pct < 92));
-  const bpBadge = badge(Boolean(latestVital && latestVital.systolicBp >= 170));
+  const bpBadge = badge(
+    Boolean(latestVital && (latestVital.systolicBp >= 170 || latestVital.diastolicBp >= 105))
+  );
 
   return (
     <div className="grid gap-3.5 sm:grid-cols-3">

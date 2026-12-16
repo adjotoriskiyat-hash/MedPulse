@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSharedAlarmAudio, type PulseAlarmAudio } from "@/lib/alarm-audio";
 import {
+  buildEscalatedAlertRecord,
   clearPersistedAlarm,
   loadPersistedAlarm,
   savePersistedAlarm,
+  shouldClearStaleLocalAlarm,
 } from "@/lib/alarm-storage";
 import { broadcastPulseMessage, subscribePulseMessages } from "@/lib/broadcast";
 import { enqueueVitalLocally, getRecentVitalsLocally } from "@/lib/db";
@@ -45,8 +47,13 @@ export function usePulseSimulator(
   const latestVitalRef = useRef<VitalReading | null>(null);
   const presetRef = useRef<SimulationPreset>("NORMAL");
   const sessionIdRef = useRef(sessionId);
+  const patientRef = useRef(patient);
   const graceEndsAtRef = useRef<number>(0);
   const streakRef = useRef(0);
+
+  useEffect(() => {
+    patientRef.current = patient;
+  }, [patient]);
 
   useEffect(() => {
     alarmStageRef.current = alarmStage;
@@ -125,47 +132,43 @@ export function usePulseSimulator(
       presetRef.current = effectivePreset;
       ensureAlarmAudio();
 
-      savePersistedAlarm({
+      const savedBase = {
         patientId: patient.patientId,
-        phase: "ESCALATED",
+        phase: "ESCALATED" as const,
         preset: effectivePreset,
         reason,
         graceEndsAt: graceEndsAtRef.current || Date.now(),
         activeAlertId: alertId,
         simulationSessionId: effectiveSession,
         latestVital: vital,
-      });
-
-      const alertRecord: PulseAlertRecord = {
-        alertId,
-        patientId: patient.patientId,
-        patientName: patient.name,
-        status: "ACTIVE",
-        triggerReason: reason,
-        consecutiveAbnormalCount: 3,
-        latestVital: {
-          pulseBpm: vital.pulseBpm,
-          spo2Pct: vital.spo2Pct,
-          systolicBp: vital.systolicBp,
-          diastolicBp: vital.diastolicBp,
-          deviceTimestamp: vital.deviceTimestamp,
-        },
-        smartActionPlan: patient.smartActionPlan,
-        isSimulated: true,
-        simulationSessionId: effectiveSession,
-        createdAt: new Date().toISOString(),
-        acknowledgedAt: null,
-        acknowledgedBy: null,
+        savedAt: Date.now(),
+        syncedToServer: false,
       };
+      savePersistedAlarm(savedBase);
+
+      const alertRecord: PulseAlertRecord = buildEscalatedAlertRecord(
+        alertId,
+        patient,
+        reason,
+        vital,
+        effectiveSession
+      );
 
       broadcastPulseMessage({ type: "ALERT_ESCALATED", alert: alertRecord });
 
       if (!effectiveOffline) {
-        await fetch("/api/alerts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(alertRecord),
-        }).catch(() => {});
+        try {
+          const res = await fetch("/api/alerts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(alertRecord),
+          });
+          if (res.ok && activeAlertIdRef.current === alertId) {
+            savePersistedAlarm({ ...savedBase, syncedToServer: true });
+          }
+        } catch {
+          // Will replay idempotently on reconnect via hydration effect.
+        }
       }
     },
     [effectiveOffline, ensureAlarmAudio, patient]
@@ -244,20 +247,42 @@ export function usePulseSimulator(
     if (!effectiveOffline) {
       void (async () => {
         try {
+          if (saved?.phase === "ESCALATED" && !saved.syncedToServer && saved.activeAlertId) {
+            const vital =
+              saved.latestVital ??
+              generateSimulatedVital(
+                saved.preset,
+                patient.patientId,
+                saved.simulationSessionId
+              );
+            const replay = buildEscalatedAlertRecord(
+              saved.activeAlertId,
+              patientRef.current,
+              saved.reason || "3 consecutive abnormal readings",
+              vital,
+              saved.simulationSessionId
+            );
+            const syncRes = await fetch("/api/alerts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(replay),
+            }).catch(() => null);
+            if (syncRes?.ok && !cancelled) {
+              savePersistedAlarm({ ...saved, syncedToServer: true });
+            }
+          }
+
           const res = await fetch(
             `/api/alerts?simulated=true&patientId=${encodeURIComponent(patient.patientId)}`,
             { cache: "no-store" }
           );
           if (!res.ok || cancelled) return;
           const data = (await res.json()) as { alerts: PulseAlertRecord[] };
-          const savedAlertId = saved?.activeAlertId ?? activeAlertIdRef.current;
+          const currentSaved = loadPersistedAlarm(patient.patientId);
 
-          if (savedAlertId) {
-            const matched = data.alerts.find((a) => a.alertId === savedAlertId);
-            if (matched && matched.status === "ACKNOWLEDGED") {
-              stopAlarmLocally(true);
-              return;
-            }
+          if (shouldClearStaleLocalAlarm(currentSaved, data.alerts)) {
+            stopAlarmLocally(true);
+            return;
           }
 
           const activeServerAlert = data.alerts.find((a) => a.status === "ACTIVE");
@@ -302,6 +327,8 @@ export function usePulseSimulator(
               activeAlertId: activeServerAlert.alertId,
               simulationSessionId: activeServerAlert.simulationSessionId,
               latestVital: hydratedVital,
+              savedAt: Date.now(),
+              syncedToServer: true,
             });
           }
         } catch {
@@ -422,6 +449,8 @@ export function usePulseSimulator(
             activeAlertId: null,
             simulationSessionId: sessionId,
             latestVital: reading,
+            savedAt: Date.now(),
+            syncedToServer: false,
           });
         }
       } else if (alarmStageRef.current === "IDLE") {

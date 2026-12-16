@@ -6,6 +6,13 @@ import { POST as ackAlertRoute } from "@/app/api/alerts/[id]/ack/route";
 import { PUT as updatePatientRoute } from "@/app/api/patients/route";
 import { POST as syncVitalsRoute } from "@/app/api/vitals/sync/route";
 import { POST as auditOverrideRoute } from "@/app/api/audit-events/route";
+import {
+  buildEscalatedAlertRecord,
+  isPersistedAlarmStale,
+  MAX_PERSISTED_ALARM_AGE_MS,
+  shouldClearStaleLocalAlarm,
+  type PersistedAlarmState,
+} from "@/lib/alarm-storage";
 import { createDemoPatient, DEMO_PATIENT_ID, DEMO_PATIENT_PIN } from "@/lib/demo-patient";
 import { evaluateDrugSafety, NO_CONFLICT_DISCLAIMER } from "@/lib/drug-rules";
 import {
@@ -496,6 +503,78 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
       expect(swSource).toContain("CACHE_ASSETS");
       expect(swSource).toContain("/_next/static/");
       expect(swSource).toContain(".catch(");
+    });
+
+    it("clears stale or already-acknowledged persisted alarms while preserving unsynced offline escalations", () => {
+      const now = 1_700_000_000_000;
+      const baseSaved: PersistedAlarmState = {
+        patientId: DEMO_PATIENT_ID,
+        phase: "ESCALATED",
+        preset: "ASTHMA_CRISIS",
+        reason: "Low SpO2 (86% < 92%)",
+        graceEndsAt: now - 15_000,
+        activeAlertId: "alert-stale-001",
+        simulationSessionId: "sim-stale-check",
+        latestVital: null,
+        savedAt: now - 15_000,
+        syncedToServer: true,
+      };
+
+      // Fresh persisted alarm is not stale by age; >30m old is stale
+      expect(isPersistedAlarmStale(baseSaved, now)).toBe(false);
+      expect(
+        isPersistedAlarmStale(baseSaved, now + MAX_PERSISTED_ALARM_AGE_MS + 1000)
+      ).toBe(true);
+
+      // Server reports ACKNOWLEDGED -> clear local alarm
+      expect(
+        shouldClearStaleLocalAlarm(
+          baseSaved,
+          [{ alertId: "alert-stale-001", patientId: DEMO_PATIENT_ID, status: "ACKNOWLEDGED" }],
+          now
+        )
+      ).toBe(true);
+
+      // Synced local alarm missing from server with no active alerts -> clear ghost alarm
+      expect(shouldClearStaleLocalAlarm(baseSaved, [], now)).toBe(true);
+
+      // Unsynced offline escalation must NOT be cleared before replay
+      expect(
+        shouldClearStaleLocalAlarm({ ...baseSaved, syncedToServer: false }, [], now)
+      ).toBe(false);
+
+      // Active server alert keeps local alarm active
+      expect(
+        shouldClearStaleLocalAlarm(
+          baseSaved,
+          [{ alertId: "alert-stale-001", patientId: DEMO_PATIENT_ID, status: "ACTIVE" }],
+          now
+        )
+      ).toBe(false);
+
+      // Cross-route pre-alert escalation builds an isolated isSimulated: true record
+      const demo = createDemoPatient();
+      const built = buildEscalatedAlertRecord(
+        "alert-cross-route-1",
+        demo,
+        "Low SpO2 (86% < 92%)",
+        {
+          clientEventId: "evt-cross-1",
+          patientId: demo.patientId,
+          pulseBpm: 138,
+          spo2Pct: 86,
+          systolicBp: 132,
+          diastolicBp: 84,
+          deviceTimestamp: new Date(now).toISOString(),
+          isSimulated: true,
+          simulationSessionId: "sim-cross-route",
+          syncStatus: "Queued",
+        },
+        "sim-cross-route"
+      );
+      expect(built.isSimulated).toBe(true);
+      expect(built.status).toBe("ACTIVE");
+      expect(built.simulationSessionId).toBe("sim-cross-route");
     });
   });
 });
