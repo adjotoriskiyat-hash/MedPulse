@@ -87,7 +87,7 @@ function escapeRegExp(value: string): string {
 }
 
 const CROSS_REFERENCE_SENTENCE_PATTERN =
-  /\b(?:refer\s+to|see)\s+(?:the\s+)?(?:contraindications|prescribing\s+information|package\s+inserts?)\b/i;
+  /\b(?:(?:refer\s+to|see)\s+(?:the\s+)?(?:contraindications|prescribing\s+information|package\s+inserts?)|corresponding\s+prescribing\s+information|warnings\s+and\s+precautions\s+sections?)\b/i;
 
 const GENERIC_SYMPTOM_LIST_PATTERN =
   /\b(?:hypersensitivity|allergic)\s+reactions?\s+(?:may\s+)?include\b/i;

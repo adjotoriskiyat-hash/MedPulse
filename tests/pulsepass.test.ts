@@ -307,6 +307,9 @@ describe("PulsePass Core Clinical & Safety Guarantees", () => {
         contraindications: [
           "4 CONTRAINDICATIONS For information about contraindications of antibacterial agents (clarithromycin and amoxicillin) indicated in combination with omeprazole, refer to the CONTRAINDICATIONS section of their package inserts. Hypersensitivity reactions may include anaphylaxis, anaphylactic shock, angioedema, bronchospasm, acute tubulointerstitial nephritis, and urticaria.",
         ],
+        warnings_and_cautions: [
+          "5 WARNINGS AND PRECAUTIONS For information on warnings and precautions for clarithromycin or amoxicillin, consult the Warnings and Precautions sections of their corresponding prescribing information.",
+        ],
       };
       expect(
         screenOpenFdaLabelAgainstPatient(omeprazoleLabel, "omeprazole", demo)
