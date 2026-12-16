@@ -1,0 +1,21 @@
+{
+  "name": "PulsePass — MedPass & PulseGuard",
+  "short_name": "PulsePass",
+  "description": "Offline-first Medical Vault, Drug Safety Guard, Protected QR Clinic Pass, and PulseGuard Simulator.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F8F7",
+  "theme_color": "#0D5C63",
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}

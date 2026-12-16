@@ -1,0 +1,86 @@
+"use client";
+
+/**
+ * Synthesises a gentle yet urgent repeating two-tone chime via the Web Audio API.
+ * Repeats every ~1.25 seconds until stop() is explicitly called.
+ */
+export class PulseAlarmAudio {
+  private audioCtx: AudioContext | null = null;
+  private intervalId: ReturnType<typeof setInterval> | null = null;
+  private active = false;
+
+  public isPlaying(): boolean {
+    return this.active;
+  }
+
+  public unlock(): void {
+    if (typeof window === "undefined") return;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+
+    if (!this.audioCtx) {
+      this.audioCtx = new AudioCtx();
+    }
+    if (this.audioCtx.state === "suspended") {
+      void this.audioCtx.resume();
+    }
+  }
+
+  public start(): void {
+    if (typeof window === "undefined" || this.active) return;
+    this.unlock();
+    this.active = true;
+    this.playTwoToneChime();
+    this.intervalId = setInterval(() => {
+      if (this.active) {
+        this.playTwoToneChime();
+      }
+    }, 1250);
+  }
+
+  public stop(): void {
+    this.active = false;
+    if (this.intervalId) {
+      clearInterval(this.intervalId);
+      this.intervalId = null;
+    }
+  }
+
+  private playTwoToneChime(): void {
+    if (!this.audioCtx) return;
+    if (this.audioCtx.state === "suspended") {
+      void this.audioCtx.resume();
+    }
+
+    const now = this.audioCtx.currentTime;
+    this.scheduleTone(587.33, now, 0.22, 0.16); // D5
+    this.scheduleTone(880.0, now + 0.25, 0.3, 0.18); // A5
+  }
+
+  private scheduleTone(
+    frequency: number,
+    startTime: number,
+    duration: number,
+    peakGain: number
+  ): void {
+    if (!this.audioCtx) return;
+    const oscillator = this.audioCtx.createOscillator();
+    const gainNode = this.audioCtx.createGain();
+
+    oscillator.type = "sine";
+    oscillator.frequency.setValueAtTime(frequency, startTime);
+
+    gainNode.gain.setValueAtTime(0.0001, startTime);
+    gainNode.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.03);
+    gainNode.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    oscillator.connect(gainNode);
+    gainNode.connect(this.audioCtx.destination);
+
+    oscillator.start(startTime);
+    oscillator.stop(startTime + duration + 0.02);
+  }
+}

@@ -1,0 +1,370 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { PUT as updatePatientRoute } from "@/app/api/patients/route";
+import { POST as syncVitalsRoute } from "@/app/api/vitals/sync/route";
+import { POST as auditOverrideRoute } from "@/app/api/audit-events/route";
+import { createDemoPatient, DEMO_PATIENT_ID, DEMO_PATIENT_PIN } from "@/lib/demo-patient";
+import { evaluateDrugSafety, NO_CONFLICT_DISCLAIMER } from "@/lib/drug-rules";
+import {
+  createPulseAlert,
+  listAuditEvents,
+  listPulseAlerts,
+} from "@/lib/repositories/audit-alerts-repo";
+import {
+  createClinicPass,
+  getStageOneEmergencyStrip,
+  listPassesAndAccessLogs,
+  MAX_PIN_ATTEMPTS,
+  PASS_TTL_MS,
+  revokeClinicPass,
+  unlockStageTwoWithPin,
+} from "@/lib/repositories/clinic-pass-repo";
+import { getMemoryStore, resetMemoryStore } from "@/lib/repositories/memory-state";
+import { createOrSeedPatient } from "@/lib/repositories/patients-repo";
+import { listPatientVitals, syncVitalsBatch } from "@/lib/repositories/vitals-repo";
+import { buildCompactSmsSummary, MAX_SMS_CHARS } from "@/lib/sms-summary";
+
+describe("PulsePass Core Clinical & Safety Guarantees", () => {
+  beforeEach(async () => {
+    delete process.env.MONGODB_URI;
+    resetMemoryStore();
+    await createOrSeedPatient(createDemoPatient(), true);
+  });
+
+  describe("1. Drug Safety Guard disclaimers & clinician override audit", () => {
+    it("detects Penicillin/Amoxicillin, Ibuprofen+Asthma, Beta-blocker+Asthma, and Sulfa conflicts", () => {
+      const demo = createDemoPatient();
+
+      const amox = evaluateDrugSafety("Amoxicillin", demo);
+      expect(amox.hasConflicts).toBe(true);
+      expect(amox.conflicts.some((c) => c.ruleId === "ALLERGY_PENICILLIN_BETA_LACTAM")).toBe(true);
+
+      const ibu = evaluateDrugSafety("Ibuprofen", demo);
+      expect(ibu.hasConflicts).toBe(true);
+      expect(ibu.conflicts.some((c) => c.ruleId === "ALLERGY_NSAID_IBUPROFEN")).toBe(true);
+      expect(ibu.conflicts.some((c) => c.ruleId === "CONDITION_NSAID_ASTHMA")).toBe(true);
+
+      const betaBlocker = evaluateDrugSafety("Propranolol", demo);
+      expect(betaBlocker.hasConflicts).toBe(true);
+      expect(betaBlocker.conflicts.some((c) => c.ruleId === "CONDITION_BETA_BLOCKER_ASTHMA")).toBe(true);
+
+      const sulfaPatient = { ...demo, allergies: ["Sulfa"] };
+      const bactrim = evaluateDrugSafety("Bactrim", sulfaPatient);
+      expect(bactrim.hasConflicts).toBe(true);
+      expect(bactrim.conflicts.some((c) => c.ruleId === "ALLERGY_SULFA")).toBe(true);
+    });
+
+    it("never says 'Safe to take' and shows exact required disclaimer when no rule matches", () => {
+      const demo = createDemoPatient();
+      const result = evaluateDrugSafety("Paracetamol", demo);
+
+      expect(result.hasConflicts).toBe(false);
+      expect(result.conflicts).toHaveLength(0);
+      expect(result.disclaimer).toBe(
+        "No conflict found in the demo rules. This does not confirm that this medication is safe. Verify with a licensed clinician or pharmacist."
+      );
+      expect(result.disclaimer.toLowerCase()).not.toContain("safe to take");
+      expect(NO_CONFLICT_DISCLAIMER.toLowerCase()).not.toContain("safe to take");
+    });
+
+    it("requires clinician details and reason and persists Clinician Override AuditEvent", async () => {
+      const badReq = new Request("http://localhost/api/audit-events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patientId: DEMO_PATIENT_ID,
+          medicationQueried: "Amoxicillin",
+          clinicianName: "",
+          clinicianRole: "",
+          overrideReason: "ok",
+        }),
+      });
+      const badRes = await auditOverrideRoute(badReq);
+      expect(badRes.status).toBe(400);
+
+      const goodReq = new Request("http://localhost/api/audit-events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patientId: DEMO_PATIENT_ID,
+          medicationQueried: "Amoxicillin",
+          matchedRuleIds: ["ALLERGY_PENICILLIN_BETA_LACTAM"],
+          clinicianName: "Dr. Ngozi Eze",
+          clinicianRole: "Consultant Physician",
+          overrideReason: "Verified mild childhood rash; supervised desensitisation protocol.",
+        }),
+      });
+      const goodRes = await auditOverrideRoute(goodReq);
+      expect(goodRes.status).toBe(201);
+
+      const events = await listAuditEvents(DEMO_PATIENT_ID);
+      expect(events).toHaveLength(1);
+      expect(events[0].eventType).toBe("CLINICIAN_OVERRIDE");
+      expect(events[0].clinicianName).toBe("Dr. Ngozi Eze");
+    });
+  });
+
+  describe("2. Protected QR Clinic Pass expiry, revocation, PIN rate limiting, zero-PHI & SMS", () => {
+    it("embeds zero PHI in token/URL, stores only hashed token, enforces Stage 1 & Stage 2, and logs access", async () => {
+      const { pass, token } = await createClinicPass(DEMO_PATIENT_ID);
+      const qrUrl = `https://pulsepass.local/pass/${token}`;
+
+      // Zero PHI check on generated QR URL
+      expect(qrUrl.toLowerCase()).not.toContain("adaora");
+      expect(qrUrl.toLowerCase()).not.toContain("okafor");
+      expect(qrUrl.toLowerCase()).not.toContain("penicillin");
+      expect(qrUrl.toLowerCase()).not.toContain("asthma");
+      expect(qrUrl).not.toContain("O+");
+
+      // Stored pass has SHA-256 hash, never raw token
+      const storedDoc = getMemoryStore().passesById.get(pass.passId);
+      expect(storedDoc).toBeDefined();
+      expect(storedDoc!.tokenHash).not.toBe(token);
+      expect(storedDoc!.tokenHash).toHaveLength(64);
+
+      // Stage 1 returns ONLY blood group, allergies, and Smart Action Plan
+      const stage1 = await getStageOneEmergencyStrip(token);
+      expect(stage1.ok).toBe(true);
+      if (stage1.ok) {
+        expect(stage1.data.bloodGroup).toBe("O+");
+        expect(stage1.data.allergies).toEqual(["Penicillin", "Ibuprofen"]);
+        expect(stage1.data.smartActionPlan.title).toContain("Asthma");
+        expect("medications" in stage1.data).toBe(false);
+        expect("patientName" in stage1.data).toBe(false);
+      }
+
+      // Stage 2 unlocks with correct PIN
+      const unlockOk = await unlockStageTwoWithPin(token, DEMO_PATIENT_PIN);
+      expect(unlockOk.ok).toBe(true);
+      if (unlockOk.ok) {
+        expect(unlockOk.data.patientName).toBe("Adaora Okafor");
+        expect(unlockOk.data.medications.length).toBeGreaterThan(0);
+      }
+
+      // Both Stage 1 view and Stage 2 unlock appear in Access Log
+      const history = await listPassesAndAccessLogs(DEMO_PATIENT_ID);
+      expect(history.accessLogs.map((l) => l.stage)).toContain("EMERGENCY_STRIP");
+      expect(history.accessLogs.map((l) => l.stage)).toContain("PIN_UNLOCK");
+    });
+
+    it("enforces 15-minute expiry, immediate revocation, and PIN rate limiting", async () => {
+      const { pass, token } = await createClinicPass(DEMO_PATIENT_ID);
+
+      // Expired after 15 minutes
+      const expiredCheck = await getStageOneEmergencyStrip(
+        token,
+        Date.now() + PASS_TTL_MS + 1000
+      );
+      expect(expiredCheck.ok).toBe(false);
+      if (!expiredCheck.ok) {
+        expect(expiredCheck.status).toBe(410);
+      }
+
+      // Rate-limited after 5 failed PIN attempts
+      for (let i = 1; i < MAX_PIN_ATTEMPTS; i += 1) {
+        const fail = await unlockStageTwoWithPin(token, "0000");
+        expect(fail.ok).toBe(false);
+        if (!fail.ok) expect(fail.status).toBe(401);
+      }
+      const locked = await unlockStageTwoWithPin(token, "0000");
+      expect(locked.ok).toBe(false);
+      if (!locked.ok) expect(locked.status).toBe(429);
+
+      // Revocation immediately invalidates the pass
+      const revoked = await revokeClinicPass(pass.passId);
+      expect(revoked.ok).toBe(true);
+      const afterRevoke = await getStageOneEmergencyStrip(token);
+      expect(afterRevoke.ok).toBe(false);
+      if (!afterRevoke.ok) expect(afterRevoke.status).toBe(410);
+    });
+
+    it("compresses manual SMS summary strictly under 160 characters", () => {
+      const demo = createDemoPatient();
+      const summary = buildCompactSmsSummary(demo);
+      expect(summary.length).toBeLessThanOrEqual(MAX_SMS_CHARS);
+      expect(summary).toContain("O+");
+      expect(summary).toContain("Penicillin");
+    });
+  });
+
+  describe("3. Idempotent clientEventId deduplication", () => {
+    it("never creates duplicates when the same vitals batch is replayed multiple times", async () => {
+      const batch = [
+        {
+          clientEventId: "11111111-1111-4111-8111-111111111111",
+          patientId: DEMO_PATIENT_ID,
+          pulseBpm: 138,
+          spo2Pct: 86,
+          systolicBp: 132,
+          diastolicBp: 84,
+          deviceTimestamp: new Date().toISOString(),
+          isSimulated: true,
+          simulationSessionId: "sim-dedup-test",
+        },
+        {
+          clientEventId: "22222222-2222-4222-8222-222222222222",
+          patientId: DEMO_PATIENT_ID,
+          pulseBpm: 140,
+          spo2Pct: 85,
+          systolicBp: 134,
+          diastolicBp: 86,
+          deviceTimestamp: new Date().toISOString(),
+          isSimulated: true,
+          simulationSessionId: "sim-dedup-test",
+        },
+      ];
+
+      const req1 = new Request("http://localhost/api/vitals/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ readings: batch }),
+      });
+      const res1 = await syncVitalsRoute(req1);
+      expect(res1.status).toBe(200);
+      const body1 = (await res1.json()) as {
+        insertedCount: number;
+        deduplicatedCount: number;
+      };
+      expect(body1.insertedCount).toBe(2);
+      expect(body1.deduplicatedCount).toBe(0);
+
+      // Retry exact same batch twice
+      const req2 = new Request("http://localhost/api/vitals/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ readings: batch }),
+      });
+      const res2 = await syncVitalsRoute(req2);
+      const body2 = (await res2.json()) as {
+        insertedCount: number;
+        deduplicatedCount: number;
+      };
+      expect(body2.insertedCount).toBe(0);
+      expect(body2.deduplicatedCount).toBe(2);
+
+      const stored = await listPatientVitals(DEMO_PATIENT_ID, { isSimulated: true });
+      expect(stored.vitals).toHaveLength(2);
+    });
+  });
+
+  describe("4. HTTP 409 Optimistic Concurrency Profile Version Conflict", () => {
+    it("returns HTTP 409 with both serverPatient and clientPatient instead of overwriting", async () => {
+      const demo = createDemoPatient();
+
+      // First edit advances version from 1 -> 2
+      const firstReq = new Request("http://localhost/api/patients", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...demo,
+          allergies: ["Penicillin", "Ibuprofen", "Latex"],
+          version: 1,
+        }),
+      });
+      const firstRes = await updatePatientRoute(firstReq);
+      expect(firstRes.status).toBe(200);
+      const firstData = (await firstRes.json()) as { patient: { version: number } };
+      expect(firstData.patient.version).toBe(2);
+
+      // Stale edit still sending version: 1 must trigger HTTP 409
+      const staleReq = new Request("http://localhost/api/patients", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...demo,
+          allergies: ["Penicillin", "Sulfa"],
+          version: 1,
+        }),
+      });
+      const staleRes = await updatePatientRoute(staleReq);
+      expect(staleRes.status).toBe(409);
+
+      const conflictBody = (await staleRes.json()) as {
+        error: string;
+        serverPatient: { version: number; allergies: string[] };
+        clientPatient: { version: number; allergies: string[] };
+      };
+      expect(conflictBody.error).toBe("VERSION_CONFLICT");
+      expect(conflictBody.serverPatient.version).toBe(2);
+      expect(conflictBody.serverPatient.allergies).toContain("Latex");
+      expect(conflictBody.clientPatient.version).toBe(1);
+      expect(conflictBody.clientPatient.allergies).toContain("Sulfa");
+    });
+  });
+
+  describe("5. Strict isSimulated isolation from real clinical history", () => {
+    it("keeps simulated vitals and simulated alerts strictly isolated from real clinical records", async () => {
+      await syncVitalsBatch([
+        {
+          clientEventId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          patientId: DEMO_PATIENT_ID,
+          pulseBpm: 74,
+          spo2Pct: 99,
+          systolicBp: 116,
+          diastolicBp: 74,
+          deviceTimestamp: new Date().toISOString(),
+          isSimulated: false,
+        },
+        {
+          clientEventId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+          patientId: DEMO_PATIENT_ID,
+          pulseBpm: 142,
+          spo2Pct: 85,
+          systolicBp: 136,
+          diastolicBp: 86,
+          deviceTimestamp: new Date().toISOString(),
+          isSimulated: true,
+          simulationSessionId: "sim-isolation-session",
+        },
+      ]);
+
+      const clinicalVitals = await listPatientVitals(DEMO_PATIENT_ID, {
+        isSimulated: false,
+      });
+      expect(clinicalVitals.vitals).toHaveLength(1);
+      expect(clinicalVitals.vitals[0].isSimulated).toBe(false);
+      expect(clinicalVitals.vitals[0].spo2Pct).toBe(99);
+
+      const simVitals = await listPatientVitals(DEMO_PATIENT_ID, {
+        isSimulated: true,
+      });
+      expect(simVitals.vitals).toHaveLength(1);
+      expect(simVitals.vitals[0].isSimulated).toBe(true);
+      expect(simVitals.vitals[0].simulationSessionId).toBe("sim-isolation-session");
+
+      // Clinic Pass Stage 2 unlock must exclude simulated vitals
+      const { token } = await createClinicPass(DEMO_PATIENT_ID);
+      const unlocked = await unlockStageTwoWithPin(token, DEMO_PATIENT_PIN);
+      expect(unlocked.ok).toBe(true);
+      if (unlocked.ok) {
+        expect(unlocked.data.vitalsHistory).toHaveLength(1);
+        expect(unlocked.data.vitalsHistory.every((v) => !v.isSimulated)).toBe(true);
+      }
+
+      // Simulated alerts must never appear in non-simulated alert queries
+      const demo = createDemoPatient();
+      await createPulseAlert({
+        patientId: DEMO_PATIENT_ID,
+        patientName: demo.name,
+        triggerReason: "Simulated Asthma Crisis",
+        consecutiveAbnormalCount: 3,
+        latestVital: {
+          pulseBpm: 138,
+          spo2Pct: 86,
+          systolicBp: 130,
+          diastolicBp: 82,
+          deviceTimestamp: new Date().toISOString(),
+        },
+        smartActionPlan: demo.smartActionPlan,
+        isSimulated: true,
+        simulationSessionId: "sim-isolation-session",
+      });
+
+      const realAlerts = await listPulseAlerts({ isSimulated: false });
+      expect(realAlerts.alerts).toHaveLength(0);
+
+      const simAlerts = await listPulseAlerts({ isSimulated: true });
+      expect(simAlerts.alerts).toHaveLength(1);
+      expect(simAlerts.alerts[0].isSimulated).toBe(true);
+    });
+  });
+});
