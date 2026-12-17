@@ -59,6 +59,8 @@ npm run dev
 - **Recharts** — Real-time simulated vitals trend charting
 - **Lucide React** — Accessible clinical and interface icons
 - **Zod** — Runtime API payload validation
+- **@sontakey/ppg-js (MIT)** — On-device fingertip + flash contact optical PPG preview powering the optional HTTPS browser preview of the planned PulseGuard wristband
+- **@elata-biosciences/rppg-web (MIT)** — On-device WebAssembly contactless face-camera rPPG preview powering the optional HTTPS browser preview of the planned PulseGuard wristband
 - **Vitest & ESLint (`eslint-config-next`)** — Automated testing and static code quality checks
 
 ### External Data APIs

@@ -11,6 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@elata-biosciences/rppg-web": "^0.14.0",
+    "@sontakey/ppg-js": "^0.3.0",
     "dexie": "^4.0.11",
     "lucide-react": "^0.511.0",
     "mongoose": "^8.15.1",

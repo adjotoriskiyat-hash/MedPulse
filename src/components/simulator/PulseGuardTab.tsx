@@ -6,6 +6,7 @@ import { ExternalLink } from "lucide-react";
 import { usePulseSimulator } from "@/hooks/usePulseSimulator";
 import type { PatientProfile, SyncStatus, VitalReading } from "@/lib/types";
 import { SimulationBanner } from "../SimulationBanner";
+import { OpticalPulsePreviewCard } from "../pulseguard/OpticalPulsePreviewCard";
 import { AlarmBanner, type AlarmStage } from "./AlarmBanner";
 import { SimulatorControls } from "./SimulatorControls";
 import { VitalMetricsStrip } from "./VitalMetricsStrip";
@@ -102,6 +103,9 @@ export function PulseGuardTab({
         onUserOkay={() => void sim.acknowledge("Patient (I'm Okay)")}
         onHelpArrived={() => void sim.acknowledge("Responder (Help Has Arrived)")}
       />
+
+      {/* Optional collapsed-by-default optical hardware preview (isolated from alarms & sync) */}
+      <OpticalPulsePreviewCard />
     </section>
   );
 }
