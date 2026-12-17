@@ -5,6 +5,7 @@ import {
   type AuditEventDocument,
   type PulseAlertDocument,
 } from "../models";
+import { mergeEscalationLogs } from "../alarm-escalation";
 import { connectToDatabase } from "../mongodb";
 import type { AuditEventRecord, PulseAlertRecord } from "../types";
 import { getMemoryStore } from "./memory-state";
@@ -44,6 +45,7 @@ function toPublicAlert(doc: PulseAlertDocument): PulseAlertRecord {
     createdAt: doc.createdAt.toISOString(),
     acknowledgedAt: doc.acknowledgedAt ? doc.acknowledgedAt.toISOString() : null,
     acknowledgedBy: doc.acknowledgedBy,
+    ...(doc.escalationLog ? { escalationLog: doc.escalationLog } : {}),
   };
 }
 
@@ -111,21 +113,33 @@ export async function createPulseAlert(
     createdAt: new Date(),
     acknowledgedAt: null,
     acknowledgedBy: null,
+    ...(input.escalationLog ? { escalationLog: input.escalationLog } : {}),
   };
 
   const dbStatus = await connectToDatabase();
   if (dbStatus.connected) {
-    await PulseAlertModel.findOneAndUpdate(
+    const { escalationLog: incomingLog, ...insertFields } = doc;
+    const updateOps: Record<string, unknown> = { $setOnInsert: insertFields };
+    if (incomingLog) {
+      updateOps.$set = { escalationLog: incomingLog };
+    }
+    const saved = await PulseAlertModel.findOneAndUpdate(
       { alertId: doc.alertId },
-      { $setOnInsert: doc },
+      updateOps,
       { upsert: true, new: true }
-    );
-    return { alert: toPublicAlert(doc), mode: "mongodb" };
+    ).lean<PulseAlertDocument>();
+    return { alert: toPublicAlert(saved ?? doc), mode: "mongodb" };
   }
 
   const store = getMemoryStore();
-  if (!store.alertsById.has(doc.alertId)) {
+  const existing = store.alertsById.get(doc.alertId);
+  if (!existing) {
     store.alertsById.set(doc.alertId, doc);
+  } else if (doc.escalationLog) {
+    existing.escalationLog = mergeEscalationLogs(
+      existing.escalationLog,
+      doc.escalationLog
+    );
   }
   return { alert: toPublicAlert(store.alertsById.get(doc.alertId)!), mode: "memory" };
 }

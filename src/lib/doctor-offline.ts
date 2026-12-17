@@ -1,3 +1,4 @@
+import { mergeEscalationLogs } from "./alarm-escalation";
 import {
   buildEscalatedAlertRecord,
   loadPersistedAlarm,
@@ -49,10 +50,18 @@ export function mergeDoctorAlerts(
   }
   for (const alert of incoming) {
     const prev = map.get(alert.alertId);
+    const mergedLog = mergeEscalationLogs(prev?.escalationLog, alert.escalationLog);
     if (prev?.status === "ACKNOWLEDGED" && alert.status === "ACTIVE") {
+      map.set(alert.alertId, {
+        ...prev,
+        ...(mergedLog ? { escalationLog: mergedLog } : {}),
+      });
       continue;
     }
-    map.set(alert.alertId, alert);
+    map.set(alert.alertId, {
+      ...alert,
+      ...(mergedLog ? { escalationLog: mergedLog } : {}),
+    });
   }
   return Array.from(map.values()).sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt)
@@ -175,7 +184,8 @@ export async function loadDoctorOfflineSnapshot(
             patient,
             savedAlarm.reason || "3 consecutive abnormal readings",
             latestVital,
-            savedAlarm.simulationSessionId
+            savedAlarm.simulationSessionId,
+            savedAlarm.escalationLog
           )
         );
       }

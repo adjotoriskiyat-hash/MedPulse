@@ -95,7 +95,11 @@ export function PulseGuardTab({
       <AlarmBanner
         stage={sim.alarmStage}
         countdownSeconds={sim.countdown}
+        callCountdownSeconds={sim.callCountdown}
         triggerReason={sim.triggerReason}
+        patientName={patient.name}
+        latestVital={latestVital}
+        escalationLog={sim.escalationLog}
         actionPlan={patient.smartActionPlan}
         emergencyContacts={patient.emergencyContacts}
         audioSuspended={sim.audioSuspended}

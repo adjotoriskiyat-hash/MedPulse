@@ -78,6 +78,30 @@ export function AlertCardList({
                       BP {alert.latestVital.systolicBp}/{alert.latestVital.diastolicBp} mmHg
                     </strong>
                   </p>
+                  {alert.escalationLog && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {alert.escalationLog.smsDispatchedAt && (
+                        <span className="rounded-full bg-[#087E83]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#087E83]">
+                          Stage 2: SMS Dispatched (Sim ·{" "}
+                          {alert.escalationLog.smsRecipients.length}{" "}
+                          {alert.escalationLog.smsRecipients.length === 1
+                            ? "contact"
+                            : "contacts"}
+                          )
+                        </span>
+                      )}
+                      {alert.escalationLog.callEscalatedAt && (
+                        <span className="rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                          Stage 3: Auto-Call Queued (Sim ·{" "}
+                          {alert.escalationLog.callRecipients.length}{" "}
+                          {alert.escalationLog.callRecipients.length === 1
+                            ? "contact"
+                            : "contacts"}
+                          )
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {alert.status === "ACTIVE" ? (

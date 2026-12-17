@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Model } from "mongoose";
+import type { AlarmEscalationLog } from "./types";
 
 export interface PatientDocument {
   patientId: string;
@@ -93,6 +94,7 @@ export interface PulseAlertDocument {
   createdAt: Date;
   acknowledgedAt: Date | null;
   acknowledgedBy: string | null;
+  escalationLog?: AlarmEscalationLog;
 }
 
 const PatientSchema = new Schema<PatientDocument>(
@@ -212,6 +214,7 @@ const PulseAlertSchema = new Schema<PulseAlertDocument>(
     createdAt: { type: Date, required: true, default: () => new Date() },
     acknowledgedAt: { type: Date, default: null },
     acknowledgedBy: { type: String, default: null },
+    escalationLog: { type: Schema.Types.Mixed, required: false },
   },
   { versionKey: false }
 );

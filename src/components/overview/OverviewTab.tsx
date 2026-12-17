@@ -1,22 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { BellRing, CheckCircle2, Clock } from "lucide-react";
-import { getLocalAudits, getRecentVitalsLocally } from "@/lib/db";
+import { useOverviewData } from "@/hooks/useOverviewData";
 import { DEMO_PATIENT_PIN, isDemoPatientId } from "@/lib/demo-patient";
-import type {
-  AccessLogEntry,
-  AuditEventRecord,
-  PatientProfile,
-  PulseAlertRecord,
-  SyncStatus,
-  VitalReading,
-} from "@/lib/types";
+import type { PatientProfile, SyncStatus, VitalReading } from "@/lib/types";
 import type { AlarmStage } from "../simulator/AlarmBanner";
 import { OverviewActivityCard } from "./OverviewActivityCard";
 import { OverviewQuickActions } from "./OverviewQuickActions";
 import { OverviewVitalsRow } from "./OverviewVitalsRow";
+import { PatientAlarmHistoryCard } from "./PatientAlarmHistoryCard";
 
 interface OverviewTabProps {
   patient: PatientProfile;
@@ -39,46 +32,8 @@ export function OverviewTab({
   alarmStage,
   onNavigate,
 }: OverviewTabProps) {
-  const [storedVital, setStoredVital] = useState<VitalReading | null>(null);
-  const [activeAlerts, setActiveAlerts] = useState<PulseAlertRecord[]>([]);
-  const [recentLogs, setRecentLogs] = useState<AccessLogEntry[]>([]);
-  const [recentAudits, setRecentAudits] = useState<AuditEventRecord[]>([]);
-
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const [localVitals, localAudits] = await Promise.all([
-        getRecentVitalsLocally(patient.patientId, 10),
-        getLocalAudits(patient.patientId),
-      ]);
-      if (!active) return;
-      if (localVitals.length > 0) setStoredVital(localVitals[localVitals.length - 1]);
-      setRecentAudits(localAudits.slice(0, 3));
-
-      if (effectiveOffline) return;
-      const [alertsRes, passRes, auditRes] = await Promise.all([
-        fetch(`/api/alerts?simulated=true&patientId=${encodeURIComponent(patient.patientId)}`, { cache: "no-store" }).catch(() => null),
-        fetch(`/api/clinic-pass?patientId=${encodeURIComponent(patient.patientId)}`, { cache: "no-store" }).catch(() => null),
-        fetch(`/api/audit-events?patientId=${encodeURIComponent(patient.patientId)}`, { cache: "no-store" }).catch(() => null),
-      ]);
-      if (!active) return;
-      if (alertsRes?.ok) {
-        const d = (await alertsRes.json()) as { alerts: PulseAlertRecord[] };
-        setActiveAlerts(d.alerts.filter((a) => a.status === "ACTIVE"));
-      }
-      if (passRes?.ok) {
-        const d = (await passRes.json()) as { accessLogs: AccessLogEntry[] };
-        setRecentLogs(d.accessLogs.slice(0, 4));
-      }
-      if (auditRes?.ok) {
-        const d = (await auditRes.json()) as { events: AuditEventRecord[] };
-        if (d.events.length > 0) setRecentAudits(d.events.slice(0, 3));
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [patient.patientId, effectiveOffline]);
+  const { storedVital, activeAlerts, alarmHistory, recentLogs, recentAudits } =
+    useOverviewData(patient.patientId, effectiveOffline, alarmStage);
 
   const latestVital = liveVital ?? storedVital;
   const firstName = patient.name.trim().split(/\s+/)[0] || patient.name;
@@ -110,7 +65,6 @@ export function OverviewTab({
 
       <OverviewVitalsRow latestVital={latestVital} />
 
-      {/* Your Health Information Readiness & Offline Sync Card */}
       <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -155,6 +109,8 @@ export function OverviewTab({
       </div>
 
       <OverviewQuickActions onNavigate={onNavigate} />
+
+      <PatientAlarmHistoryCard entries={alarmHistory} />
 
       <OverviewActivityCard recentLogs={recentLogs} recentAudits={recentAudits} />
     </section>

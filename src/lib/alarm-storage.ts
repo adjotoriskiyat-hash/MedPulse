@@ -1,6 +1,11 @@
 "use client";
 
-import type { PatientProfile, PulseAlertRecord, VitalReading } from "./types";
+import type {
+  AlarmEscalationLog,
+  PatientProfile,
+  PulseAlertRecord,
+  VitalReading,
+} from "./types";
 import type { SimulationPreset } from "./vitals-utils";
 
 export const ACTIVE_ALARM_STORAGE_KEY = "pulsepass:active-alarm";
@@ -13,11 +18,13 @@ export interface PersistedAlarmState {
   preset: SimulationPreset;
   reason: string;
   graceEndsAt: number;
+  callEscalationEndsAt?: number | null;
   activeAlertId: string | null;
   simulationSessionId: string;
   latestVital: VitalReading | null;
   savedAt: number;
   syncedToServer: boolean;
+  escalationLog?: AlarmEscalationLog;
 }
 
 export function isPersistedAlarmStale(
@@ -62,7 +69,8 @@ export function buildEscalatedAlertRecord(
   patient: Pick<PatientProfile, "patientId" | "name" | "smartActionPlan">,
   reason: string,
   vital: VitalReading,
-  simulationSessionId: string
+  simulationSessionId: string,
+  escalationLog?: AlarmEscalationLog
 ): PulseAlertRecord {
   return {
     alertId,
@@ -84,6 +92,7 @@ export function buildEscalatedAlertRecord(
     createdAt: new Date().toISOString(),
     acknowledgedAt: null,
     acknowledgedBy: null,
+    ...(escalationLog ? { escalationLog } : {}),
   };
 }
 
@@ -120,6 +129,10 @@ export function loadPersistedAlarm(patientId?: string): PersistedAlarmState | nu
           : "ASTHMA_CRISIS",
       reason: typeof parsed.reason === "string" ? parsed.reason : "",
       graceEndsAt,
+      callEscalationEndsAt:
+        typeof parsed.callEscalationEndsAt === "number"
+          ? parsed.callEscalationEndsAt
+          : null,
       activeAlertId:
         typeof parsed.activeAlertId === "string" ? parsed.activeAlertId : null,
       simulationSessionId:
@@ -129,6 +142,7 @@ export function loadPersistedAlarm(patientId?: string): PersistedAlarmState | nu
       latestVital: parsed.latestVital ?? null,
       savedAt,
       syncedToServer: parsed.syncedToServer !== false,
+      escalationLog: parsed.escalationLog,
     };
   } catch {
     return null;

@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createStage2EscalationLog,
+  upsertPatientAlarmHistoryEntry,
+} from "@/lib/alarm-escalation";
 import { getSharedAlarmAudio } from "@/lib/alarm-audio";
 import {
   buildEscalatedAlertRecord,
@@ -46,13 +50,31 @@ export function useDoctorAlarmBridge(
             ? crypto.randomUUID()
             : `alert-${Date.now()}`;
 
+        const escalationLog = createStage2EscalationLog(
+          localPatient.name,
+          saved.reason || "3 consecutive abnormal readings",
+          localPatient.emergencyContacts,
+          vital
+        );
         const alertRecord = buildEscalatedAlertRecord(
           alertId,
           localPatient,
           saved.reason || "3 consecutive abnormal readings",
           vital,
-          saved.simulationSessionId
+          saved.simulationSessionId,
+          escalationLog
         );
+        upsertPatientAlarmHistoryEntry(localPatient.patientId, {
+          id: alertId,
+          patientId: localPatient.patientId,
+          triggerReason: alertRecord.triggerReason,
+          createdAt: alertRecord.createdAt,
+          resolvedAt: null,
+          resolution: "ACTIVE",
+          resolvedBy: null,
+          isSimulated: true,
+          escalationLog,
+        });
 
         let synced = false;
         if (!browserOffline) {
@@ -72,6 +94,8 @@ export function useDoctorAlarmBridge(
           ...saved,
           phase: "ESCALATED",
           activeAlertId: alertId,
+          callEscalationEndsAt: escalationLog.callCountdownEndsAt,
+          escalationLog,
           latestVital: vital,
           savedAt: Date.now(),
           syncedToServer: synced,

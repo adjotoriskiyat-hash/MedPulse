@@ -3,6 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSharedAlarmAudio, type PulseAlarmAudio } from "@/lib/alarm-audio";
 import {
+  advanceToStage3CallEscalation,
+  createStage2EscalationLog,
+  resolveActorToStatus,
+  resolvePatientAlarmHistoryEntry,
+  STAGE_1_GRACE_SECONDS,
+  STAGE_3_CALL_COUNTDOWN_SECONDS,
+  upsertPatientAlarmHistoryEntry,
+} from "@/lib/alarm-escalation";
+import {
   buildEscalatedAlertRecord,
   clearPersistedAlarm,
   loadPersistedAlarm,
@@ -11,15 +20,18 @@ import {
 } from "@/lib/alarm-storage";
 import { broadcastPulseMessage, subscribePulseMessages } from "@/lib/broadcast";
 import { enqueueVitalLocally, getRecentVitalsLocally } from "@/lib/db";
-import type { PatientProfile, PulseAlertRecord, VitalReading } from "@/lib/types";
+import type {
+  AlarmEscalationLog,
+  PatientProfile,
+  PulseAlertRecord,
+  VitalReading,
+} from "@/lib/types";
 import {
   evaluateVitalAbnormality,
   generateSimulatedVital,
   type SimulationPreset,
 } from "@/lib/vitals-utils";
 import type { AlarmStage } from "@/components/simulator/AlarmBanner";
-
-const GRACE_SECONDS = 15;
 
 function inferPresetFromReason(reason: string): SimulationPreset {
   return /bp|hypertensive|170|185/i.test(reason) ? "BP_SPIKE" : "ASTHMA_CRISIS";
@@ -36,7 +48,9 @@ export function usePulseSimulator(
   const [vitals, setVitals] = useState<VitalReading[]>([]);
   const [abnormalStreak, setAbnormalStreak] = useState(0);
   const [alarmStage, setAlarmStage] = useState<AlarmStage>("IDLE");
-  const [countdown, setCountdown] = useState(GRACE_SECONDS);
+  const [countdown, setCountdown] = useState(STAGE_1_GRACE_SECONDS);
+  const [callCountdown, setCallCountdown] = useState(STAGE_3_CALL_COUNTDOWN_SECONDS);
+  const [escalationLog, setEscalationLog] = useState<AlarmEscalationLog | null>(null);
   const [triggerReason, setTriggerReason] = useState("");
   const [activeAlertId, setActiveAlertId] = useState<string | null>(null);
   const [audioSuspended, setAudioSuspended] = useState(false);
@@ -49,6 +63,9 @@ export function usePulseSimulator(
   const sessionIdRef = useRef(sessionId);
   const patientRef = useRef(patient);
   const graceEndsAtRef = useRef<number>(0);
+  const callCountdownEndsAtRef = useRef<number>(0);
+  const escalationLogRef = useRef<AlarmEscalationLog | null>(null);
+  const triggerReasonRef = useRef<string>("");
   const streakRef = useRef(0);
 
   useEffect(() => {
@@ -71,6 +88,14 @@ export function usePulseSimulator(
     sessionIdRef.current = sessionId;
   }, [sessionId]);
 
+  useEffect(() => {
+    escalationLogRef.current = escalationLog;
+  }, [escalationLog]);
+
+  useEffect(() => {
+    triggerReasonRef.current = triggerReason;
+  }, [triggerReason]);
+
   const ensureAlarmAudio = useCallback(() => {
     const audio = alarmAudioRef.current ?? getSharedAlarmAudio();
     alarmAudioRef.current = audio;
@@ -92,8 +117,12 @@ export function usePulseSimulator(
     setAudioSuspended(false);
     setAlarmStage("IDLE");
     alarmStageRef.current = "IDLE";
-    setCountdown(GRACE_SECONDS);
+    setCountdown(STAGE_1_GRACE_SECONDS);
+    setCallCountdown(STAGE_3_CALL_COUNTDOWN_SECONDS);
+    setEscalationLog(null);
+    escalationLogRef.current = null;
     graceEndsAtRef.current = 0;
+    callCountdownEndsAtRef.current = 0;
     streakRef.current = 0;
     setAbnormalStreak(0);
     setActiveAlertId(null);
@@ -103,6 +132,87 @@ export function usePulseSimulator(
       presetRef.current = "NORMAL";
     }
   }, []);
+
+  const triggerStage3CallEscalation = useCallback(
+    async (
+      alertId: string,
+      reason: string,
+      vital: VitalReading,
+      currentLog: AlarmEscalationLog | null
+    ) => {
+      const currentPatient = patientRef.current;
+      const nextLog = advanceToStage3CallEscalation(
+        currentLog ?? undefined,
+        currentPatient.emergencyContacts
+      );
+      setEscalationLog(nextLog);
+      escalationLogRef.current = nextLog;
+      callCountdownEndsAtRef.current = 0;
+      setCallCountdown(0);
+      setAlarmStage("CALL_ESCALATED");
+      alarmStageRef.current = "CALL_ESCALATED";
+      ensureAlarmAudio();
+
+      const effectivePreset =
+        presetRef.current !== "NORMAL"
+          ? presetRef.current
+          : inferPresetFromReason(reason);
+      const savedBase = {
+        patientId: currentPatient.patientId,
+        phase: "ESCALATED" as const,
+        preset: effectivePreset,
+        reason,
+        graceEndsAt: graceEndsAtRef.current || Date.now(),
+        callEscalationEndsAt: null,
+        activeAlertId: alertId,
+        simulationSessionId: sessionIdRef.current,
+        latestVital: vital,
+        savedAt: Date.now(),
+        syncedToServer: false,
+        escalationLog: nextLog,
+      };
+      savePersistedAlarm(savedBase);
+
+      const alertRecord: PulseAlertRecord = buildEscalatedAlertRecord(
+        alertId,
+        currentPatient,
+        reason,
+        vital,
+        sessionIdRef.current,
+        nextLog
+      );
+
+      upsertPatientAlarmHistoryEntry(currentPatient.patientId, {
+        id: alertId,
+        patientId: currentPatient.patientId,
+        triggerReason: reason,
+        createdAt: nextLog.doctorEscalatedAt ?? alertRecord.createdAt,
+        resolvedAt: null,
+        resolution: "ACTIVE",
+        resolvedBy: null,
+        isSimulated: true,
+        escalationLog: nextLog,
+      });
+
+      broadcastPulseMessage({ type: "ALERT_ESCALATED", alert: alertRecord });
+
+      if (!effectiveOffline) {
+        try {
+          const res = await fetch("/api/alerts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(alertRecord),
+          });
+          if (res.ok && activeAlertIdRef.current === alertId) {
+            savePersistedAlarm({ ...savedBase, syncedToServer: true });
+          }
+        } catch {
+          // Offline or transient network error; local state remains authoritative.
+        }
+      }
+    },
+    [effectiveOffline, ensureAlarmAudio]
+  );
 
   const escalateAlert = useCallback(
     async (
@@ -123,11 +233,26 @@ export function usePulseSimulator(
             ? presetRef.current
             : inferPresetFromReason(reason);
 
+      const stage2Log = createStage2EscalationLog(
+        patient.name,
+        reason,
+        patient.emergencyContacts,
+        vital
+      );
+      const callEndsAt =
+        stage2Log.callCountdownEndsAt ??
+        Date.now() + STAGE_3_CALL_COUNTDOWN_SECONDS * 1000;
+
       setActiveAlertId(alertId);
       activeAlertIdRef.current = alertId;
+      setEscalationLog(stage2Log);
+      escalationLogRef.current = stage2Log;
+      callCountdownEndsAtRef.current = callEndsAt;
+      setCallCountdown(STAGE_3_CALL_COUNTDOWN_SECONDS);
       setAlarmStage("ESCALATED");
       alarmStageRef.current = "ESCALATED";
       setTriggerReason(reason);
+      triggerReasonRef.current = reason;
       setPreset(effectivePreset);
       presetRef.current = effectivePreset;
       ensureAlarmAudio();
@@ -138,11 +263,13 @@ export function usePulseSimulator(
         preset: effectivePreset,
         reason,
         graceEndsAt: graceEndsAtRef.current || Date.now(),
+        callEscalationEndsAt: callEndsAt,
         activeAlertId: alertId,
         simulationSessionId: effectiveSession,
         latestVital: vital,
         savedAt: Date.now(),
         syncedToServer: false,
+        escalationLog: stage2Log,
       };
       savePersistedAlarm(savedBase);
 
@@ -151,8 +278,21 @@ export function usePulseSimulator(
         patient,
         reason,
         vital,
-        effectiveSession
+        effectiveSession,
+        stage2Log
       );
+
+      upsertPatientAlarmHistoryEntry(patient.patientId, {
+        id: alertId,
+        patientId: patient.patientId,
+        triggerReason: reason,
+        createdAt: stage2Log.doctorEscalatedAt ?? alertRecord.createdAt,
+        resolvedAt: null,
+        resolution: "ACTIVE",
+        resolvedBy: null,
+        isSimulated: true,
+        escalationLog: stage2Log,
+      });
 
       broadcastPulseMessage({ type: "ALERT_ESCALATED", alert: alertRecord });
 
@@ -174,7 +314,6 @@ export function usePulseSimulator(
     [effectiveOffline, ensureAlarmAudio, patient]
   );
 
-  // Attach shared audio singleton — intentionally do NOT stop on unmount whilst an alarm is active.
   useEffect(() => {
     alarmAudioRef.current = getSharedAlarmAudio();
     return () => {
@@ -184,7 +323,6 @@ export function usePulseSimulator(
     };
   }, []);
 
-  // Load local simulated vitals history.
   useEffect(() => {
     void getRecentVitalsLocally(patient.patientId, 30).then((rows) => {
       const simRows = rows.filter((r) => r.isSimulated);
@@ -195,7 +333,6 @@ export function usePulseSimulator(
     });
   }, [patient.patientId]);
 
-  // Hydrate persisted active alarm from localStorage + reconcile against /api/alerts on mount.
   useEffect(() => {
     let cancelled = false;
     const saved = loadPersistedAlarm(patient.patientId);
@@ -206,6 +343,7 @@ export function usePulseSimulator(
       setPreset(saved.preset);
       presetRef.current = saved.preset;
       setTriggerReason(saved.reason);
+      triggerReasonRef.current = saved.reason;
       streakRef.current = 3;
       setAbnormalStreak(3);
       graceEndsAtRef.current = saved.graceEndsAt;
@@ -216,9 +354,43 @@ export function usePulseSimulator(
       if (saved.phase === "ESCALATED") {
         setActiveAlertId(saved.activeAlertId);
         activeAlertIdRef.current = saved.activeAlertId;
-        setAlarmStage("ESCALATED");
-        alarmStageRef.current = "ESCALATED";
-        ensureAlarmAudio();
+        const savedLog = saved.escalationLog ?? null;
+        setEscalationLog(savedLog);
+        escalationLogRef.current = savedLog;
+
+        if (savedLog?.callEscalatedAt) {
+          setAlarmStage("CALL_ESCALATED");
+          alarmStageRef.current = "CALL_ESCALATED";
+          setCallCountdown(0);
+          ensureAlarmAudio();
+        } else {
+          const callEndsAt =
+            saved.callEscalationEndsAt ??
+            savedLog?.callCountdownEndsAt ??
+            Date.now() + STAGE_3_CALL_COUNTDOWN_SECONDS * 1000;
+          callCountdownEndsAtRef.current = callEndsAt;
+          const remainingCall = Math.ceil((callEndsAt - Date.now()) / 1000);
+          if (remainingCall <= 0 && saved.activeAlertId) {
+            const fallbackVital =
+              saved.latestVital ??
+              generateSimulatedVital(
+                saved.preset,
+                patient.patientId,
+                saved.simulationSessionId
+              );
+            void triggerStage3CallEscalation(
+              saved.activeAlertId,
+              saved.reason || "3 consecutive abnormal readings",
+              fallbackVital,
+              savedLog
+            );
+          } else {
+            setCallCountdown(Math.max(1, remainingCall));
+            setAlarmStage("ESCALATED");
+            alarmStageRef.current = "ESCALATED";
+            ensureAlarmAudio();
+          }
+        }
       } else {
         const remainingSec = Math.ceil((saved.graceEndsAt - Date.now()) / 1000);
         if (remainingSec > 0) {
@@ -260,7 +432,8 @@ export function usePulseSimulator(
               patientRef.current,
               saved.reason || "3 consecutive abnormal readings",
               vital,
-              saved.simulationSessionId
+              saved.simulationSessionId,
+              saved.escalationLog
             );
             const syncRes = await fetch("/api/alerts", {
               method: "POST",
@@ -281,6 +454,18 @@ export function usePulseSimulator(
           const currentSaved = loadPersistedAlarm(patient.patientId);
 
           if (shouldClearStaleLocalAlarm(currentSaved, data.alerts)) {
+            if (currentSaved?.activeAlertId) {
+              const matched = data.alerts.find(
+                (a) => a.alertId === currentSaved.activeAlertId
+              );
+              resolvePatientAlarmHistoryEntry(
+                patient.patientId,
+                currentSaved.activeAlertId,
+                resolveActorToStatus(matched?.acknowledgedBy ?? "Doctor", false),
+                matched?.acknowledgedBy ?? "Clinician / Family Responder",
+                matched?.acknowledgedAt ?? new Date().toISOString()
+              );
+            }
             stopAlarmLocally(true);
             return;
           }
@@ -303,19 +488,42 @@ export function usePulseSimulator(
               simulationSessionId: activeServerAlert.simulationSessionId,
               syncStatus: "Synced",
             };
+            const hydratedLog =
+              activeServerAlert.escalationLog ??
+              saved?.escalationLog ??
+              createStage2EscalationLog(
+                patientRef.current.name,
+                activeServerAlert.triggerReason,
+                patientRef.current.emergencyContacts,
+                hydratedVital
+              );
 
             setSessionId(activeServerAlert.simulationSessionId);
             sessionIdRef.current = activeServerAlert.simulationSessionId;
             setActiveAlertId(activeServerAlert.alertId);
             activeAlertIdRef.current = activeServerAlert.alertId;
             setTriggerReason(activeServerAlert.triggerReason);
+            triggerReasonRef.current = activeServerAlert.triggerReason;
             setPreset(hydratedPreset);
             presetRef.current = hydratedPreset;
             streakRef.current = 3;
             setAbnormalStreak(3);
             latestVitalRef.current = hydratedVital;
-            setAlarmStage("ESCALATED");
-            alarmStageRef.current = "ESCALATED";
+            setEscalationLog(hydratedLog);
+            escalationLogRef.current = hydratedLog;
+
+            const isStage3 = Boolean(hydratedLog.callEscalatedAt);
+            setAlarmStage(isStage3 ? "CALL_ESCALATED" : "ESCALATED");
+            alarmStageRef.current = isStage3 ? "CALL_ESCALATED" : "ESCALATED";
+            if (!isStage3 && hydratedLog.callCountdownEndsAt) {
+              callCountdownEndsAtRef.current = hydratedLog.callCountdownEndsAt;
+              setCallCountdown(
+                Math.max(
+                  0,
+                  Math.ceil((hydratedLog.callCountdownEndsAt - Date.now()) / 1000)
+                )
+              );
+            }
             ensureAlarmAudio();
 
             savePersistedAlarm({
@@ -324,11 +532,13 @@ export function usePulseSimulator(
               preset: hydratedPreset,
               reason: activeServerAlert.triggerReason,
               graceEndsAt: Date.now(),
+              callEscalationEndsAt: hydratedLog.callCountdownEndsAt,
               activeAlertId: activeServerAlert.alertId,
               simulationSessionId: activeServerAlert.simulationSessionId,
               latestVital: hydratedVital,
               savedAt: Date.now(),
               syncedToServer: true,
+              escalationLog: hydratedLog,
             });
           }
         } catch {
@@ -340,9 +550,15 @@ export function usePulseSimulator(
     return () => {
       cancelled = true;
     };
-  }, [patient.patientId, effectiveOffline, ensureAlarmAudio, escalateAlert, stopAlarmLocally]);
+  }, [
+    patient.patientId,
+    effectiveOffline,
+    ensureAlarmAudio,
+    escalateAlert,
+    stopAlarmLocally,
+    triggerStage3CallEscalation,
+  ]);
 
-  // Auto-resume suspended AudioContext after a full page reload on first user gesture.
   useEffect(() => {
     if (alarmStage === "IDLE" || !audioSuspended) return;
     const onGesture = () => {
@@ -362,14 +578,28 @@ export function usePulseSimulator(
         msg.type === "ALERT_ACKNOWLEDGED" &&
         (!activeAlertIdRef.current || msg.alertId === activeAlertIdRef.current)
       ) {
+        if (activeAlertIdRef.current) {
+          resolvePatientAlarmHistoryEntry(
+            patientRef.current.patientId,
+            activeAlertIdRef.current,
+            resolveActorToStatus(msg.acknowledgedBy, false),
+            msg.acknowledgedBy,
+            msg.acknowledgedAt
+          );
+        }
         stopAlarmLocally(true);
       }
     });
   }, [stopAlarmLocally]);
 
-  // Poll /api/alerts whilst escalated so cross-device Doctor acknowledgements also stop the chime.
   useEffect(() => {
-    if (alarmStage !== "ESCALATED" || !activeAlertId || effectiveOffline) return;
+    if (
+      (alarmStage !== "ESCALATED" && alarmStage !== "CALL_ESCALATED") ||
+      !activeAlertId ||
+      effectiveOffline
+    ) {
+      return;
+    }
     let cancelled = false;
 
     const checkAck = async () => {
@@ -382,6 +612,13 @@ export function usePulseSimulator(
         const data = (await res.json()) as { alerts: PulseAlertRecord[] };
         const matched = data.alerts.find((a) => a.alertId === activeAlertId);
         if (matched && matched.status === "ACKNOWLEDGED" && !cancelled) {
+          resolvePatientAlarmHistoryEntry(
+            patient.patientId,
+            activeAlertId,
+            resolveActorToStatus(matched.acknowledgedBy ?? "Doctor", false),
+            matched.acknowledgedBy ?? "Clinician / Family Responder",
+            matched.acknowledgedAt ?? new Date().toISOString()
+          );
           stopAlarmLocally(true);
         }
       } catch {
@@ -396,7 +633,7 @@ export function usePulseSimulator(
     };
   }, [alarmStage, activeAlertId, effectiveOffline, patient.patientId, stopAlarmLocally]);
 
-  // Chime continues throughout the 15s grace countdown AND after escalation until explicitly stopped.
+  // Stage 1: 15-second Grace Period countdown -> auto-escalate to Stage 2.
   useEffect(() => {
     if (alarmStage !== "GRACE_COUNTDOWN") return;
     const remainingSec = graceEndsAtRef.current
@@ -417,6 +654,34 @@ export function usePulseSimulator(
     return () => clearTimeout(timer);
   }, [alarmStage, countdown, escalateAlert, triggerReason]);
 
+  // Stage 2: 10-second Stage 3 Auto-Call Countdown -> auto-escalate to Stage 3.
+  useEffect(() => {
+    if (alarmStage !== "ESCALATED") return;
+    const remainingSec = callCountdownEndsAtRef.current
+      ? Math.max(0, Math.ceil((callCountdownEndsAtRef.current - Date.now()) / 1000))
+      : callCountdown;
+    if (remainingSec <= 0) {
+      const alertId = activeAlertIdRef.current;
+      const vital = latestVitalRef.current;
+      if (alertId && vital) {
+        void triggerStage3CallEscalation(
+          alertId,
+          triggerReasonRef.current || "3 consecutive abnormal readings",
+          vital,
+          escalationLogRef.current
+        );
+      }
+      return;
+    }
+    const timer = setTimeout(() => {
+      const next = callCountdownEndsAtRef.current
+        ? Math.max(0, Math.ceil((callCountdownEndsAtRef.current - Date.now()) / 1000))
+        : Math.max(0, callCountdown - 1);
+      setCallCountdown(next);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [alarmStage, callCountdown, triggerStage3CallEscalation]);
+
   useEffect(() => {
     if (!running) return;
     const tick = async () => {
@@ -433,10 +698,11 @@ export function usePulseSimulator(
         setAbnormalStreak(streakRef.current);
         if (streakRef.current >= 3 && alarmStageRef.current === "IDLE") {
           const reason = check.reasons.join(" · ");
-          const endsAt = Date.now() + GRACE_SECONDS * 1000;
+          const endsAt = Date.now() + STAGE_1_GRACE_SECONDS * 1000;
           graceEndsAtRef.current = endsAt;
           setTriggerReason(reason);
-          setCountdown(GRACE_SECONDS);
+          triggerReasonRef.current = reason;
+          setCountdown(STAGE_1_GRACE_SECONDS);
           setAlarmStage("GRACE_COUNTDOWN");
           alarmStageRef.current = "GRACE_COUNTDOWN";
           ensureAlarmAudio();
@@ -465,13 +731,44 @@ export function usePulseSimulator(
 
   const acknowledge = async (actor: string) => {
     const idToAck = activeAlertIdRef.current ?? activeAlertId;
+    const wasGrace = alarmStageRef.current === "GRACE_COUNTDOWN";
+    const reasonSnapshot = triggerReasonRef.current || "3 consecutive abnormal readings";
+    const logSnapshot = escalationLogRef.current ?? undefined;
+    const nowIso = new Date().toISOString();
+
+    if (wasGrace) {
+      upsertPatientAlarmHistoryEntry(patient.patientId, {
+        id: `grace-${Date.now().toString(36)}`,
+        patientId: patient.patientId,
+        triggerReason: reasonSnapshot,
+        createdAt: nowIso,
+        resolvedAt: nowIso,
+        resolution: "STOPPED_GRACE_PERIOD",
+        resolvedBy: actor,
+        isSimulated: true,
+      });
+    } else if (idToAck) {
+      upsertPatientAlarmHistoryEntry(patient.patientId, {
+        id: idToAck,
+        patientId: patient.patientId,
+        triggerReason: reasonSnapshot,
+        createdAt: logSnapshot?.doctorEscalatedAt ?? nowIso,
+        resolvedAt: nowIso,
+        resolution: resolveActorToStatus(actor, false),
+        resolvedBy: actor,
+        isSimulated: true,
+        escalationLog: logSnapshot,
+      });
+    }
+
     stopAlarmLocally(true);
+
     if (idToAck) {
       broadcastPulseMessage({
         type: "ALERT_ACKNOWLEDGED",
         alertId: idToAck,
         acknowledgedBy: actor,
-        acknowledgedAt: new Date().toISOString(),
+        acknowledgedAt: nowIso,
       });
       if (!effectiveOffline) {
         await fetch(`/api/alerts/${encodeURIComponent(idToAck)}/ack`, {
@@ -491,6 +788,8 @@ export function usePulseSimulator(
     abnormalStreak,
     alarmStage,
     countdown,
+    callCountdown,
+    escalationLog,
     triggerReason,
     audioSuspended,
     resumeAlarmAudio,

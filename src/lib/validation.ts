@@ -67,6 +67,23 @@ export const auditOverrideSchema = z.object({
     .max(600),
 });
 
+export const escalationRecipientSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  relation: z.string().trim().max(80).default(""),
+  phone: z.string().trim().min(3).max(40),
+});
+
+export const alarmEscalationLogSchema = z.object({
+  mode: z.literal("simulated").default("simulated"),
+  doctorEscalatedAt: z.string().nullable().default(null),
+  smsDispatchedAt: z.string().nullable().default(null),
+  smsMessage: z.string().max(600).nullable().default(null),
+  smsRecipients: z.array(escalationRecipientSchema).max(15).default([]),
+  callCountdownEndsAt: z.number().nullable().default(null),
+  callEscalatedAt: z.string().nullable().default(null),
+  callRecipients: z.array(escalationRecipientSchema).max(15).default([]),
+});
+
 export const pulseAlertCreateSchema = z.object({
   alertId: z.string().trim().min(6).max(100).optional(),
   patientId: z.string().trim().min(1).max(80),
@@ -83,4 +100,5 @@ export const pulseAlertCreateSchema = z.object({
   smartActionPlan: smartActionPlanSchema,
   isSimulated: z.boolean().default(true),
   simulationSessionId: z.string().trim().min(1).max(100),
+  escalationLog: alarmEscalationLogSchema.optional(),
 });

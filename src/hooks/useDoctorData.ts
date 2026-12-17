@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useDoctorAlarmBridge } from "@/hooks/useDoctorAlarmBridge";
+import { resolvePatientAlarmHistoryEntry } from "@/lib/alarm-escalation";
 import { getSharedAlarmAudio } from "@/lib/alarm-audio";
 import {
   clearPersistedAlarm,
@@ -266,6 +267,13 @@ export function useDoctorData(explicitPatientId?: string) {
         if (matched && matched.patientId !== activePatientId) {
           saveDoctorAlertsCache(matched.patientId, next);
         }
+        resolvePatientAlarmHistoryEntry(
+          matched?.patientId ?? activePatientId,
+          alertId,
+          "ACKNOWLEDGED_DOCTOR",
+          actor,
+          now
+        );
         return next;
       });
 

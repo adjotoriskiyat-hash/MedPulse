@@ -147,6 +147,42 @@ export interface StageTwoClinicalRecord {
   unlockedAt: string;
 }
 
+export interface EscalationRecipient {
+  name: string;
+  relation: string;
+  phone: string;
+}
+
+export interface AlarmEscalationLog {
+  mode: "simulated";
+  doctorEscalatedAt: string | null;
+  smsDispatchedAt: string | null;
+  smsMessage: string | null;
+  smsRecipients: EscalationRecipient[];
+  callCountdownEndsAt: number | null;
+  callEscalatedAt: string | null;
+  callRecipients: EscalationRecipient[];
+}
+
+export type AlarmResolutionStatus =
+  | "ACTIVE"
+  | "STOPPED_GRACE_PERIOD"
+  | "STOPPED_USER_OKAY"
+  | "STOPPED_HELP_ARRIVED"
+  | "ACKNOWLEDGED_DOCTOR";
+
+export interface PatientAlarmHistoryEntry {
+  id: string;
+  patientId: string;
+  triggerReason: string;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolution: AlarmResolutionStatus;
+  resolvedBy: string | null;
+  isSimulated: boolean;
+  escalationLog?: AlarmEscalationLog;
+}
+
 export interface PulseAlertRecord {
   alertId: string;
   patientId: string;
@@ -167,4 +203,5 @@ export interface PulseAlertRecord {
   createdAt: string;
   acknowledgedAt: string | null;
   acknowledgedBy: string | null;
+  escalationLog?: AlarmEscalationLog;
 }
