@@ -81,14 +81,18 @@ export function OpticalReadoutPanel({
       <button
         type="button"
         onClick={onStartOrStop}
-        disabled={isStarting}
-        className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold text-white transition disabled:opacity-60 ${
-          isActive
+        className={`inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold text-white transition ${
+          isActive || isStarting
             ? "bg-[#123B43] hover:bg-[#19343A]"
             : "bg-[#087E83] hover:bg-[#06686C]"
         }`}
       >
-        {isActive ? (
+        {isStarting ? (
+          <>
+            <Square className="h-3.5 w-3.5" />
+            Cancel Starting...
+          </>
+        ) : isActive ? (
           <>
             <Square className="h-3.5 w-3.5" />
             Stop Camera
@@ -96,12 +100,12 @@ export function OpticalReadoutPanel({
         ) : isFace ? (
           <>
             <Camera className="h-3.5 w-3.5" />
-            {isStarting ? "Starting Face Check..." : "Start Face Check"}
+            Start Face Check
           </>
         ) : (
           <>
             <Fingerprint className="h-3.5 w-3.5" />
-            {isStarting ? "Starting Fingertip Check..." : "Start Fingertip Check"}
+            Start Fingertip Check
           </>
         )}
       </button>

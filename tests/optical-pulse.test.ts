@@ -1,12 +1,15 @@
 import fs from "fs";
 import path from "path";
+import { createRppgAppAdapter } from "@elata-biosciences/rppg-web";
 import { describe, expect, it } from "vitest";
 import {
   buildWaveformPoints,
+  createRppgAdapterSource,
   formatCameraError,
   getFaceStatusBadge,
   getFingertipStatusBadge,
   mapFingertipState,
+  normalizeWasmModuleExport,
   sanitizeOpticalBpm,
   toQualityPercent,
 } from "@/lib/optical-pulse-utils";
@@ -110,5 +113,130 @@ describe("Optical Pulse Preview helpers and guardrails", () => {
     expect(
       fs.existsSync(path.join(process.cwd(), "public", "pkg", "rppg_wasm_bg.wasm"))
     ).toBe(true);
+
+    // Ensure <video> includes autoplay + muted + playsInline and Stop/Cancel is never disabled while starting
+    const viewportSrc = fs.readFileSync(
+      path.join(componentsDir, "pulseguard", "OpticalPreviewViewport.tsx"),
+      "utf8"
+    );
+    expect(viewportSrc).toContain("autoPlay");
+    expect(viewportSrc).toContain("muted");
+    expect(viewportSrc).toContain("playsInline");
+
+    const readoutSrc = fs.readFileSync(
+      path.join(componentsDir, "pulseguard", "OpticalReadoutPanel.tsx"),
+      "utf8"
+    );
+    expect(readoutSrc).not.toContain("disabled={isStarting}");
+  });
+
+  it("unblocks RppgAppAdapter publishing in faceMesh:'off' (video_frame) mode and normalises WASM init args", () => {
+    type SessionLike = Parameters<typeof createRppgAdapterSource>[0];
+    const mockVideoFrameSession: SessionLike = {
+      state: {
+        status: "running",
+        phase: "none",
+        terminal: false,
+        reason: null,
+        errorCode: null,
+        errorStage: null,
+      },
+      lastError: null,
+      faceTrackingMode: "video_frame",
+      getMetrics: () => ({
+        bpm: 72,
+        baseline_bpm: 71,
+        confidence: 0.85,
+        signal_quality: 0.78,
+        skin_ratio_mean: 0.42,
+        motion_mean: 0.01,
+      }),
+      getDiagnostics: () => ({
+        framesSeen: 300,
+        framesWithFaceRoi: 0,
+        framesWithFallbackRoi: 300,
+        framesWithMultiRoi: 0,
+        samplesPushed: 300,
+        droppedFrames: 0,
+        lastDropReason: null,
+        lastTimestampMs: 10_000,
+        lastIntensity: 120,
+        lastSkinRatio: 0.42,
+        lastClipRatio: 0,
+        lastMotion: 0.01,
+        lastProcessorMethod: "rgb_meta",
+        lastRoiSource: "fallback_roi",
+        framesWithFusion: 0,
+        lastFusionWeights: null,
+        lastFusedSnr: null,
+        backendMode: "wasm",
+        estimationAvailable: true,
+        faceTrackingMode: "video_frame",
+        roiSource: "fallback_roi",
+        processorMethod: "rgb_meta",
+        totalSamplesReceived: 300,
+        windowSampleCount: 300,
+        windowDurationMs: 10_000,
+        lastSampleTimestampMs: 10_000,
+        lastSampleAgeMs: 33,
+        lastSample: null,
+        processorIssues: [],
+        issues: [],
+        processorFailure: null,
+        state: {
+          status: "running",
+          phase: "none",
+          terminal: false,
+          reason: null,
+          errorCode: null,
+          errorStage: null,
+        },
+        lastError: null,
+      }),
+      getTraceSnapshot: () => ({
+        sampleRate: 30,
+        windowSec: 10,
+        totalSamplesReceived: 300,
+        windowSampleCount: 300,
+        windowDurationMs: 10_000,
+        durationSec: 10,
+        points: [],
+        lastSample: null,
+        backendFailure: null,
+      }),
+      getLastFaceBox: () => null,
+      getLastBlendshapes: () => null,
+    };
+
+    // Raw session with getLastFaceBox() => null gets stuck in needs_face
+    const rawAdapter = createRppgAppAdapter({ affect: false });
+    const rawSnapshot = rawAdapter.getSnapshot(mockVideoFrameSession);
+    expect(rawSnapshot.canPublish).toBe(false);
+    expect(rawSnapshot.publishBpm).toBeNull();
+
+    // Wrapped video_frame source omits getLastFaceBox so skin-ratio gating publishes BPM
+    const wrappedAdapter = createRppgAppAdapter({ affect: false });
+    const wrappedSource = createRppgAdapterSource(mockVideoFrameSession);
+    expect(wrappedSource.getLastFaceBox).toBeUndefined();
+    const wrappedSnapshot = wrappedAdapter.getSnapshot(wrappedSource);
+    expect(wrappedSnapshot.canPublish).toBe(true);
+    expect(wrappedSnapshot.publishBpm).toBe(72);
+
+    // face_mesh sessions retain getLastFaceBox
+    const faceMeshWrapped = createRppgAdapterSource({
+      ...mockVideoFrameSession,
+      faceTrackingMode: "face_mesh",
+    });
+    expect(typeof faceMeshWrapped.getLastFaceBox).toBe("function");
+
+    // WASM default init string arg is normalised to { module_or_path }
+    let capturedArg: unknown = null;
+    const normalized = normalizeWasmModuleExport({
+      default: (arg: unknown) => {
+        capturedArg = arg;
+      },
+    });
+    (normalized.default as (arg: unknown) => void)("/pkg/rppg_wasm_bg.wasm");
+    expect(capturedArg).toEqual({ module_or_path: "/pkg/rppg_wasm_bg.wasm" });
   });
 });

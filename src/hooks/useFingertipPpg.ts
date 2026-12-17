@@ -15,6 +15,9 @@ const WAVEFORM_FLUSH_MS = 75;
 const IDLE_GUIDANCE =
   "Tap Start Fingertip Check on a phone over HTTPS, then rest your fingertip gently over the rear camera and flash.";
 
+const NO_TORCH_GUIDANCE =
+  "No camera flash detected on this device — use a phone rear camera with flash, or hold your fingertip over the lens near a bright lamp.";
+
 export interface UseFingertipPpgResult {
   status: FingertipPpgStatus;
   isActive: boolean;
@@ -28,6 +31,21 @@ export interface UseFingertipPpgResult {
   error: string | null;
   start: () => Promise<void>;
   stop: () => void;
+}
+
+function disposePpgInstance(instance: PPG | null, cleanupListeners?: (() => void) | null) {
+  cleanupListeners?.();
+  if (!instance) return;
+  try {
+    instance.stop();
+  } catch {
+    // Ignore stop errors during cleanup.
+  }
+  try {
+    instance.destroy();
+  } catch {
+    // Ignore destroy errors during cleanup.
+  }
 }
 
 export function useFingertipPpg(): UseFingertipPpgResult {
@@ -51,23 +69,14 @@ export function useFingertipPpg(): UseFingertipPpgResult {
   const teardownInstance = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
-    cleanupListenersRef.current?.();
+
+    const cleanupListeners = cleanupListenersRef.current;
     cleanupListenersRef.current = null;
 
     const instance = instanceRef.current;
     instanceRef.current = null;
-    if (instance) {
-      try {
-        instance.stop();
-      } catch {
-        // Ignore stop errors during cleanup.
-      }
-      try {
-        instance.destroy();
-      } catch {
-        // Ignore destroy errors during cleanup.
-      }
-    }
+    disposePpgInstance(instance, cleanupListeners);
+
     waveformBufferRef.current = [];
   }, []);
 
@@ -116,6 +125,10 @@ export function useFingertipPpg(): UseFingertipPpgResult {
     setStatus("no_finger");
     setGuidance("Starting rear camera and flash — keep fingertip ready over the lens.");
 
+    let localPpg: PPG | null = null;
+    let removeLocalListeners: (() => void) | null = null;
+    let detectedTorch: boolean | null = null;
+
     try {
       const ppgModule = await import("@sontakey/ppg-js");
       if (runIdRef.current !== currentRunId) {
@@ -134,6 +147,7 @@ export function useFingertipPpg(): UseFingertipPpgResult {
           includeUserAgent: false,
         },
       });
+      localPpg = ppg;
       instanceRef.current = ppg;
 
       const controller = new AbortController();
@@ -141,6 +155,7 @@ export function useFingertipPpg(): UseFingertipPpgResult {
 
       const onReady = (ev: CustomEvent<{ torchSupported: boolean }>) => {
         if (runIdRef.current !== currentRunId) return;
+        detectedTorch = ev.detail.torchSupported;
         setTorchSupported(ev.detail.torchSupported);
       };
 
@@ -152,7 +167,11 @@ export function useFingertipPpg(): UseFingertipPpgResult {
           setBpm(null);
           setQualityGood(false);
           setQualityLabel("No finger");
-          setGuidance("Cover the rear camera lens and flash gently with your fingertip.");
+          setGuidance(
+            detectedTorch === false
+              ? NO_TORCH_GUIDANCE
+              : "Cover the rear camera lens and flash gently with your fingertip."
+          );
         } else if (mapped === "settling") {
           setBpm(null);
           setQualityGood(false);
@@ -216,27 +235,39 @@ export function useFingertipPpg(): UseFingertipPpgResult {
       ppg.addEventListener("waveform", onWaveform);
       ppg.addEventListener("error", onError);
 
-      cleanupListenersRef.current = () => {
+      removeLocalListeners = () => {
         ppg.removeEventListener("ready", onReady);
         ppg.removeEventListener("state", onState);
         ppg.removeEventListener("metrics", onMetrics);
         ppg.removeEventListener("waveform", onWaveform);
         ppg.removeEventListener("error", onError);
       };
+      cleanupListenersRef.current = removeLocalListeners;
 
       await ppg.start(controller.signal);
 
+      // Guard against stop/collapse/unmount occurring while getUserMedia or _openCamera was pending:
+      // PPGMonitor does not re-check AbortSignal after _openCamera resolves, so dispose the local handle directly.
       if (runIdRef.current !== currentRunId) {
+        disposePpgInstance(localPpg, removeLocalListeners);
         teardownInstance();
         return;
       }
 
+      const hasTorch = detectedTorch ?? ppg.capabilities.torchSupported;
+      setTorchSupported(hasTorch);
       setIsStarting(false);
-      setGuidance("Cover the rear camera lens and flash gently with your fingertip.");
+      setGuidance(
+        hasTorch
+          ? "Cover the rear camera lens and flash gently with your fingertip."
+          : NO_TORCH_GUIDANCE
+      );
     } catch (err) {
       if (runIdRef.current !== currentRunId) {
+        disposePpgInstance(localPpg, removeLocalListeners);
         return;
       }
+      disposePpgInstance(localPpg, removeLocalListeners);
       teardownInstance();
       const msg = formatCameraError(
         err,

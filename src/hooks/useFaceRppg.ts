@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { RppgSession } from "@elata-biosciences/rppg-web";
 import {
+  createRppgAdapterSource,
   formatCameraError,
+  normalizeWasmModuleExport,
   sanitizeOpticalBpm,
   toQualityPercent,
   type FaceRppgStatus,
@@ -25,6 +27,17 @@ export interface UseFaceRppgResult {
   error: string | null;
   start: () => Promise<void>;
   stop: () => void;
+}
+
+function stopMediaTracks(stream: MediaStream | null) {
+  if (!stream) return;
+  stream.getTracks().forEach((track) => {
+    try {
+      track.stop();
+    } catch {
+      // Ignore individual track stop failures.
+    }
+  });
 }
 
 export function useFaceRppg(): UseFaceRppgResult {
@@ -58,15 +71,7 @@ export function useFaceRppg(): UseFaceRppgResult {
 
     const stream = streamRef.current;
     streamRef.current = null;
-    if (stream) {
-      stream.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch {
-          // Ignore individual track stop failures.
-        }
-      });
-    }
+    stopMediaTracks(stream);
 
     if (videoRef.current) {
       videoRef.current.srcObject = null;
@@ -120,6 +125,9 @@ export function useFaceRppg(): UseFaceRppgResult {
     setSignalQuality(null);
     setGuidance("Requesting front camera access...");
 
+    let localStream: MediaStream | null = null;
+    let localSession: RppgSession | null = null;
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
@@ -130,9 +138,10 @@ export function useFaceRppg(): UseFaceRppgResult {
         },
         audio: false,
       });
+      localStream = stream;
 
       if (runIdRef.current !== currentRunId) {
-        stream.getTracks().forEach((t) => t.stop());
+        stopMediaTracks(localStream);
         return;
       }
 
@@ -140,17 +149,22 @@ export function useFaceRppg(): UseFaceRppgResult {
       videoEl.srcObject = stream;
       videoEl.muted = true;
       videoEl.playsInline = true;
-      await videoEl.play();
-
-      if (runIdRef.current !== currentRunId) {
-        teardownMediaAndSession();
-        return;
-      }
+      videoEl.autoplay = true;
 
       setGuidance("Loading on-device optical pulse engine...");
       const rppgModule = await import("@elata-biosciences/rppg-web");
 
       if (runIdRef.current !== currentRunId) {
+        stopMediaTracks(localStream);
+        teardownMediaAndSession();
+        return;
+      }
+
+      // Ensure video metadata & playback are ready before MediaPipeFrameSource sizes its canvas.
+      await rppgModule.ensureVideoPlaying(videoEl, { timeoutMs: 5000 });
+
+      if (runIdRef.current !== currentRunId) {
+        stopMediaTracks(localStream);
         teardownMediaAndSession();
         return;
       }
@@ -163,36 +177,47 @@ export function useFaceRppg(): UseFaceRppgResult {
         faceMesh: "off",
         wasmJsUrl: "/pkg/rppg_wasm.js",
         wasmBinaryUrl: "/pkg/rppg_wasm_bg.wasm",
-        wasmImporter: (url: string) =>
-          import(/* webpackIgnore: true */ url) as Promise<{
+        wasmImporter: async (url: string) => {
+          const resolvedUrl = new URL(url, window.location.origin).href;
+          const mod = (await import(/* webpackIgnore: true */ resolvedUrl)) as {
             RppgPipeline?: unknown;
             WasmRppgPipeline?: unknown;
             default?: unknown;
-          }>,
+          };
+          return normalizeWasmModuleExport(mod);
+        },
       });
+      localSession = session;
 
       if (runIdRef.current !== currentRunId) {
-        void session.dispose().catch(() => {});
+        void localSession.dispose().catch(() => {});
+        stopMediaTracks(localStream);
         teardownMediaAndSession();
         return;
       }
 
       if (session.backendMode === "unavailable") {
-        void session.dispose().catch(() => {});
+        void localSession.dispose().catch(() => {});
+        stopMediaTracks(localStream);
         teardownMediaAndSession();
-        const fallbackMsg =
-          "Optical pulse WebAssembly engine could not initialise in this browser.";
+        const isOfflineNow = typeof navigator !== "undefined" && !navigator.onLine;
+        const fallbackMsg = isOfflineNow
+          ? "Optical pulse WebAssembly module is not cached offline yet. Open Face Camera preview once while online to cache it."
+          : "Optical pulse WebAssembly engine could not initialise in this browser.";
         setIsStarting(false);
         setStatus("error");
         setError(fallbackMsg);
         setGuidance(
-          "Try reloading over HTTPS in a modern browser with WebAssembly enabled."
+          isOfflineNow
+            ? "Reconnect briefly to cache the local WebAssembly pulse engine, or use the offline simulator above."
+            : "Try reloading over HTTPS in a modern browser with WebAssembly enabled."
         );
         return;
       }
 
       sessionRef.current = session;
       const adapter = rppgModule.createRppgAppAdapter({ affect: false });
+      const adapterSource = createRppgAdapterSource(session);
 
       setIsStarting(false);
       setStatus("warming_up");
@@ -203,7 +228,7 @@ export function useFaceRppg(): UseFaceRppgResult {
       const pollOnce = () => {
         if (runIdRef.current !== currentRunId || !sessionRef.current) return;
         try {
-          const snapshot = adapter.getSnapshot(sessionRef.current);
+          const snapshot = adapter.getSnapshot(adapterSource);
           setConfidence(toQualityPercent(snapshot.metrics.confidence));
           setSignalQuality(toQualityPercent(snapshot.metrics.signal_quality));
 
@@ -260,6 +285,10 @@ export function useFaceRppg(): UseFaceRppgResult {
       pollOnce();
       pollTimerRef.current = setInterval(pollOnce, POLL_INTERVAL_MS);
     } catch (err) {
+      if (localSession) {
+        void localSession.dispose().catch(() => {});
+      }
+      stopMediaTracks(localStream);
       if (runIdRef.current !== currentRunId) {
         return;
       }

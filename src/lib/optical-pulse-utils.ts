@@ -1,3 +1,5 @@
+import type { RppgAppAdapterSource, RppgSession } from "@elata-biosciences/rppg-web";
+
 export type FingertipPpgStatus =
   | "idle"
   | "no_finger"
@@ -156,3 +158,64 @@ export function formatCameraError(err: unknown, fallback: string): string {
   }
   return fallback;
 }
+
+/**
+ * Wrap an `RppgSession` for `RppgAppAdapter` so `video_frame` (`faceMesh: "off"`)
+ * sessions omit `getLastFaceBox` instead of returning `null`.
+ * Otherwise `@elata-biosciences/rppg-web`'s `RppgAppAdapter` treats `null` as a
+ * missing MediaPipe face box and permanently holds `canPublish = false`.
+ */
+export function createRppgAdapterSource(
+  session: Pick<
+    RppgSession,
+    | "state"
+    | "lastError"
+    | "faceTrackingMode"
+    | "getMetrics"
+    | "getDiagnostics"
+    | "getTraceSnapshot"
+    | "getLastFaceBox"
+    | "getLastBlendshapes"
+  >
+): RppgAppAdapterSource {
+  const base: RppgAppAdapterSource = {
+    get state() {
+      return session.state;
+    },
+    get lastError() {
+      return session.lastError;
+    },
+    getMetrics: () => session.getMetrics(),
+    getDiagnostics: () => session.getDiagnostics(),
+    getTraceSnapshot: (maxPoints?: number) => session.getTraceSnapshot(maxPoints),
+  };
+
+  if (session.faceTrackingMode === "face_mesh") {
+    base.getLastFaceBox = () => session.getLastFaceBox();
+    base.getLastBlendshapes = () => session.getLastBlendshapes();
+  }
+
+  return base;
+}
+
+/** Normalize wasm-bindgen default init export so string URLs use `{ module_or_path }` without deprecation warnings. */
+export function normalizeWasmModuleExport<
+  T extends { default?: unknown; RppgPipeline?: unknown; WasmRppgPipeline?: unknown }
+>(mod: T): T {
+  const rawInit = mod.default;
+  if (typeof rawInit !== "function") {
+    return mod;
+  }
+  return {
+    ...mod,
+    default: (arg?: unknown) => {
+      if (typeof arg === "string" || arg instanceof URL) {
+        return (rawInit as (opts: { module_or_path: string | URL }) => unknown)({
+          module_or_path: arg,
+        });
+      }
+      return (rawInit as (value?: unknown) => unknown)(arg);
+    },
+  };
+}
+

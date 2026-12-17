@@ -26,6 +26,7 @@ export function OpticalPreviewViewport({
       <div className="relative flex h-44 w-full items-center justify-center overflow-hidden rounded-xl border border-[#DCE6E4] bg-[#123B43]">
         <video
           ref={videoRef}
+          autoPlay
           muted
           playsInline
           className={`h-full w-full -scale-x-100 object-cover transition-opacity ${
@@ -58,7 +59,7 @@ export function OpticalPreviewViewport({
 
   return (
     <div className="flex h-44 w-full flex-col justify-between rounded-xl border border-[#DCE6E4] bg-[#123B43] p-3.5 text-white">
-      <div className="flex items-center justify-between gap-2 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="inline-flex items-center gap-1.5 font-semibold text-[#CFE4E4]">
           <Activity className="h-3.5 w-3.5 text-[#5EEAD4]" />
           Live optical PPG waveform

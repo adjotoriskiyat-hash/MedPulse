@@ -80,11 +80,11 @@ export function OpticalPulsePreviewCard() {
   return (
     <div className="rounded-xl border border-[#DCE6E4] bg-white p-5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-start gap-2.5">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F5F8F7] text-[#087E83]">
             <Watch className="h-4 w-4" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-bold text-[#19343A]">
               Live Optical Pulse Preview (Optional · Hardware Concept)
             </h3>
@@ -98,7 +98,7 @@ export function OpticalPulsePreviewCard() {
           type="button"
           onClick={handleToggleExpanded}
           aria-expanded={expanded}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#123B43] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#19343A]"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#123B43] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#19343A] sm:w-auto"
         >
           {expanded ? (
             <>
@@ -119,7 +119,7 @@ export function OpticalPulsePreviewCard() {
           <div
             role="tablist"
             aria-label="Optical pulse sensor mode"
-            className="inline-flex flex-wrap gap-1.5 rounded-xl border border-[#DCE6E4] bg-[#F5F8F7] p-1"
+            className="flex w-full flex-wrap gap-1.5 rounded-xl border border-[#DCE6E4] bg-[#F5F8F7] p-1 sm:inline-flex sm:w-auto"
           >
             <button
               type="button"
