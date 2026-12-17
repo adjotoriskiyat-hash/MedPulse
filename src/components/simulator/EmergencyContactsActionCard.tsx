@@ -27,10 +27,27 @@ export function EmergencyContactsActionCard({
   contacts,
   escalationLog,
 }: EmergencyContactsActionCardProps) {
-  if (contacts.length === 0) return null;
+  if (contacts.length === 0) {
+    return (
+      <div className="rounded-xl border border-[#123B43]/15 bg-white p-4">
+        <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#123B43]">
+          <Phone className="h-3.5 w-3.5 text-[#087E83]" />
+          Emergency Contacts
+        </h4>
+        <p className="mt-2.5 rounded-lg border border-[#DCE6E4] bg-[#F5F8F7] p-3 text-xs text-[#6D8185]">
+          No emergency contacts saved — add contacts in Medical Vault to enable
+          simulated SMS/Auto-Call escalation and 1-tap bystander Call/SMS.
+        </p>
+      </div>
+    );
+  }
 
-  const smsDispatched = Boolean(escalationLog?.smsDispatchedAt);
-  const callEscalated = Boolean(escalationLog?.callEscalatedAt);
+  const smsDispatched = Boolean(
+    escalationLog?.smsDispatchedAt && escalationLog.smsRecipients.length > 0
+  );
+  const callEscalated = Boolean(
+    escalationLog?.callEscalatedAt && escalationLog.callRecipients.length > 0
+  );
   const smsBody =
     escalationLog?.smsMessage ??
     buildEmergencySmsBody(patientName, triggerReason, latestVital);

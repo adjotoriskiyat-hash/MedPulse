@@ -141,6 +141,11 @@ export function usePulseSimulator(
       currentLog: AlarmEscalationLog | null
     ) => {
       const currentPatient = patientRef.current;
+      if (currentPatient.emergencyContacts.length === 0) {
+        callCountdownEndsAtRef.current = 0;
+        setCallCountdown(0);
+        return;
+      }
       const nextLog = advanceToStage3CallEscalation(
         currentLog ?? undefined,
         currentPatient.emergencyContacts
@@ -239,16 +244,14 @@ export function usePulseSimulator(
         patient.emergencyContacts,
         vital
       );
-      const callEndsAt =
-        stage2Log.callCountdownEndsAt ??
-        Date.now() + STAGE_3_CALL_COUNTDOWN_SECONDS * 1000;
+      const callEndsAt = stage2Log.callCountdownEndsAt ?? 0;
 
       setActiveAlertId(alertId);
       activeAlertIdRef.current = alertId;
       setEscalationLog(stage2Log);
       escalationLogRef.current = stage2Log;
       callCountdownEndsAtRef.current = callEndsAt;
-      setCallCountdown(STAGE_3_CALL_COUNTDOWN_SECONDS);
+      setCallCountdown(callEndsAt > 0 ? STAGE_3_CALL_COUNTDOWN_SECONDS : 0);
       setAlarmStage("ESCALATED");
       alarmStageRef.current = "ESCALATED";
       setTriggerReason(reason);
@@ -337,6 +340,11 @@ export function usePulseSimulator(
     let cancelled = false;
     const saved = loadPersistedAlarm(patient.patientId);
 
+    if (!saved && alarmStageRef.current !== "IDLE") {
+      // Clear any prior profile's in-flight alarm state and timers immediately on patient switch.
+      stopAlarmLocally(true);
+    }
+
     if (saved) {
       setSessionId(saved.simulationSessionId);
       sessionIdRef.current = saved.simulationSessionId;
@@ -365,30 +373,35 @@ export function usePulseSimulator(
           ensureAlarmAudio();
         } else {
           const callEndsAt =
-            saved.callEscalationEndsAt ??
-            savedLog?.callCountdownEndsAt ??
-            Date.now() + STAGE_3_CALL_COUNTDOWN_SECONDS * 1000;
-          callCountdownEndsAtRef.current = callEndsAt;
-          const remainingCall = Math.ceil((callEndsAt - Date.now()) / 1000);
-          if (remainingCall <= 0 && saved.activeAlertId) {
-            const fallbackVital =
-              saved.latestVital ??
-              generateSimulatedVital(
-                saved.preset,
-                patient.patientId,
-                saved.simulationSessionId
-              );
-            void triggerStage3CallEscalation(
-              saved.activeAlertId,
-              saved.reason || "3 consecutive abnormal readings",
-              fallbackVital,
-              savedLog
-            );
-          } else {
-            setCallCountdown(Math.max(1, remainingCall));
+            saved.callEscalationEndsAt ?? savedLog?.callCountdownEndsAt ?? null;
+          callCountdownEndsAtRef.current = callEndsAt ?? 0;
+          if (callEndsAt == null) {
+            setCallCountdown(0);
             setAlarmStage("ESCALATED");
             alarmStageRef.current = "ESCALATED";
             ensureAlarmAudio();
+          } else {
+            const remainingCall = Math.ceil((callEndsAt - Date.now()) / 1000);
+            if (remainingCall <= 0 && saved.activeAlertId) {
+              const fallbackVital =
+                saved.latestVital ??
+                generateSimulatedVital(
+                  saved.preset,
+                  patient.patientId,
+                  saved.simulationSessionId
+                );
+              void triggerStage3CallEscalation(
+                saved.activeAlertId,
+                saved.reason || "3 consecutive abnormal readings",
+                fallbackVital,
+                savedLog
+              );
+            } else {
+              setCallCountdown(Math.max(1, remainingCall));
+              setAlarmStage("ESCALATED");
+              alarmStageRef.current = "ESCALATED";
+              ensureAlarmAudio();
+            }
           }
         }
       } else {
@@ -654,12 +667,19 @@ export function usePulseSimulator(
     return () => clearTimeout(timer);
   }, [alarmStage, countdown, escalateAlert, triggerReason]);
 
-  // Stage 2: 10-second Stage 3 Auto-Call Countdown -> auto-escalate to Stage 3.
+  // Stage 2: 10-second Stage 3 Auto-Call Countdown -> auto-escalate to Stage 3 (when contacts exist).
   useEffect(() => {
     if (alarmStage !== "ESCALATED") return;
-    const remainingSec = callCountdownEndsAtRef.current
-      ? Math.max(0, Math.ceil((callCountdownEndsAtRef.current - Date.now()) / 1000))
-      : callCountdown;
+    if (
+      patientRef.current.emergencyContacts.length === 0 ||
+      callCountdownEndsAtRef.current <= 0
+    ) {
+      return;
+    }
+    const remainingSec = Math.max(
+      0,
+      Math.ceil((callCountdownEndsAtRef.current - Date.now()) / 1000)
+    );
     if (remainingSec <= 0) {
       const alertId = activeAlertIdRef.current;
       const vital = latestVitalRef.current;
@@ -674,9 +694,10 @@ export function usePulseSimulator(
       return;
     }
     const timer = setTimeout(() => {
-      const next = callCountdownEndsAtRef.current
-        ? Math.max(0, Math.ceil((callCountdownEndsAtRef.current - Date.now()) / 1000))
-        : Math.max(0, callCountdown - 1);
+      const next = Math.max(
+        0,
+        Math.ceil((callCountdownEndsAtRef.current - Date.now()) / 1000)
+      );
       setCallCountdown(next);
     }, 1000);
     return () => clearTimeout(timer);

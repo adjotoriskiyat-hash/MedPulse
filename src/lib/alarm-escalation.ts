@@ -57,13 +57,18 @@ export function createStage2EscalationLog(
     relation: c.relation,
     phone: c.phone,
   }));
+  const hasContacts = recipients.length > 0;
   return {
     mode: "simulated",
     doctorEscalatedAt: iso,
-    smsDispatchedAt: iso,
-    smsMessage: buildEmergencySmsBody(patientName, triggerReason, vital),
+    smsDispatchedAt: hasContacts ? iso : null,
+    smsMessage: hasContacts
+      ? buildEmergencySmsBody(patientName, triggerReason, vital)
+      : null,
     smsRecipients: recipients,
-    callCountdownEndsAt: nowMs + STAGE_3_CALL_COUNTDOWN_SECONDS * 1000,
+    callCountdownEndsAt: hasContacts
+      ? nowMs + STAGE_3_CALL_COUNTDOWN_SECONDS * 1000
+      : null,
     callEscalatedAt: null,
     callRecipients: [],
   };
@@ -81,18 +86,19 @@ export function advanceToStage3CallEscalation(
     relation: c.relation,
     phone: c.phone,
   }));
+  const hasContacts = recipients.length > 0;
   return {
     mode: "simulated",
     doctorEscalatedAt: existingLog?.doctorEscalatedAt ?? iso,
-    smsDispatchedAt: existingLog?.smsDispatchedAt ?? iso,
+    smsDispatchedAt: existingLog?.smsDispatchedAt ?? (hasContacts ? iso : null),
     smsMessage: existingLog?.smsMessage ?? null,
     smsRecipients:
       existingLog && existingLog.smsRecipients.length > 0
         ? existingLog.smsRecipients
         : recipients,
     callCountdownEndsAt: null,
-    callEscalatedAt: existingLog?.callEscalatedAt ?? iso,
-    callRecipients: recipients,
+    callEscalatedAt: hasContacts ? (existingLog?.callEscalatedAt ?? iso) : null,
+    callRecipients: hasContacts ? recipients : [],
   };
 }
 
@@ -162,21 +168,21 @@ export function getEscalationTrailChips(
   }
   const chips: string[] = ["Escalated to Doctor"];
   const log = entry.escalationLog;
-  if (log?.smsDispatchedAt) {
+  if (log?.smsDispatchedAt && log.smsRecipients.length > 0) {
     const n = log.smsRecipients.length;
-    chips.push(
-      n > 0
-        ? `SMS Dispatched (${n} ${n === 1 ? "contact" : "contacts"})`
-        : "SMS Dispatched"
-    );
+    chips.push(`SMS Dispatched (${n} ${n === 1 ? "contact" : "contacts"})`);
   }
-  if (log?.callEscalatedAt) {
+  if (log?.callEscalatedAt && log.callRecipients.length > 0) {
     const n = log.callRecipients.length;
-    chips.push(
-      n > 0
-        ? `Call Escalated (${n} ${n === 1 ? "contact" : "contacts"})`
-        : "Call Escalated"
-    );
+    chips.push(`Call Escalated (${n} ${n === 1 ? "contact" : "contacts"})`);
+  }
+  if (
+    log &&
+    !log.smsDispatchedAt &&
+    !log.callEscalatedAt &&
+    log.smsRecipients.length === 0
+  ) {
+    chips.push("No Emergency Contacts Saved");
   }
   return chips;
 }

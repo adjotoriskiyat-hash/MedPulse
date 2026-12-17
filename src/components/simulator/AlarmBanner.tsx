@@ -55,11 +55,14 @@ export function AlarmBanner({
 }: AlarmBannerProps) {
   if (stage === "IDLE") return null;
 
+  const hasContacts = emergencyContacts.length > 0;
   const headline =
     stage === "GRACE_COUNTDOWN"
       ? `Stage 1 (Grace Period): 3 Consecutive Abnormal Readings — Escalating in ${countdownSeconds}s`
       : stage === "ESCALATED"
-        ? `Stage 2: Doctor Notified & SMS Dispatched — Auto-Call Escalation in ${callCountdownSeconds}s`
+        ? hasContacts
+          ? `Stage 2: Doctor Notified & SMS Dispatched — Auto-Call Escalation in ${callCountdownSeconds}s`
+          : "Stage 2: Doctor Notified (No emergency contacts saved) — Alarm Still Sounding"
         : "Stage 3: Automated Emergency Call Escalation Queued — Alarm Still Sounding";
 
   return (
@@ -128,14 +131,14 @@ export function AlarmBanner({
               : "bg-[#6D28D9] text-white"
           }`}
         >
-          2. Doctor + SMS ({stage === "GRACE_COUNTDOWN" ? "Pending" : "Dispatched"})
+          2. Doctor + SMS ({stage === "GRACE_COUNTDOWN" ? "Pending" : hasContacts ? "Dispatched" : "Doctor Only"})
         </span>
         <span className="text-[#6D8185]">→</span>
         <span
           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-bold ${
             stage === "CALL_ESCALATED"
               ? "bg-[#DC2626] text-white"
-              : stage === "ESCALATED"
+              : stage === "ESCALATED" && hasContacts
                 ? "bg-[#FEF3C7] text-[#92400E]"
                 : "bg-[#F5F8F7] text-[#6D8185]"
           }`}
@@ -144,7 +147,9 @@ export function AlarmBanner({
           {stage === "CALL_ESCALATED"
             ? "3. Auto-Call Queued (Sim)"
             : stage === "ESCALATED"
-              ? `No response yet — Auto-Call Escalation in ${callCountdownSeconds}s...`
+              ? hasContacts
+                ? `No response yet — Auto-Call Escalation in ${callCountdownSeconds}s...`
+                : "3. Auto-Call (No contacts saved)"
               : "3. Auto-Call (10s)"}
         </span>
       </div>

@@ -42,7 +42,16 @@ export function useOverviewData(
     };
     window.addEventListener(ALARM_HISTORY_UPDATED_EVENT, onHistoryEvent);
     const unsubBroadcast = subscribePulseMessages((msg) => {
-      if (msg.type === "ALERT_ESCALATED" || msg.type === "ALERT_ACKNOWLEDGED") {
+      if (msg.type === "ALERT_ESCALATED") {
+        if (msg.alert.patientId === patientId) {
+          setActiveAlerts((prev) => [
+            msg.alert,
+            ...prev.filter((a) => a.alertId !== msg.alert.alertId),
+          ]);
+        }
+        syncLocalHistory();
+      } else if (msg.type === "ALERT_ACKNOWLEDGED") {
+        setActiveAlerts((prev) => prev.filter((a) => a.alertId !== msg.alertId));
         syncLocalHistory();
       }
     });

@@ -138,10 +138,11 @@ describe("3-Stage Alarm Escalation Ladder & Patient Alarm History", () => {
       new Request(`http://localhost/api/alerts?simulated=true&patientId=${DEMO_PATIENT_ID}`)
     );
     const body = (await listRes.json()) as { alerts: PulseAlertRecord[] };
-    const found = body.alerts.find((a) => a.alertId === "alert-stage-3-sync");
-    expect(found?.escalationLog?.smsDispatchedAt).toBeTruthy();
-    expect(found?.escalationLog?.callEscalatedAt).toBeTruthy();
-    expect(found?.escalationLog?.callRecipients.length).toBe(
+    const matching = body.alerts.filter((a) => a.alertId === "alert-stage-3-sync");
+    expect(matching).toHaveLength(1);
+    expect(matching[0].escalationLog?.smsDispatchedAt).toBeTruthy();
+    expect(matching[0].escalationLog?.callEscalatedAt).toBeTruthy();
+    expect(matching[0].escalationLog?.callRecipients.length).toBe(
       patient.emergencyContacts.length
     );
   });
@@ -230,6 +231,36 @@ describe("3-Stage Alarm Escalation Ladder & Patient Alarm History", () => {
     ]);
     expect(resolveActorToStatus("Responder (Help Has Arrived)", false)).toBe(
       "STOPPED_HELP_ARRIVED"
+    );
+  });
+
+  it("degrades gracefully when a custom profile has 0 emergency contacts and formats tel/sms links cleanly", () => {
+    const stage2Zero = createStage2EscalationLog(
+      "Custom Patient",
+      "Low SpO2 (88%)",
+      [],
+      { pulseBpm: 132, spo2Pct: 88, systolicBp: 128, diastolicBp: 80 }
+    );
+    expect(stage2Zero.doctorEscalatedAt).toBeTruthy();
+    expect(stage2Zero.smsDispatchedAt).toBeNull();
+    expect(stage2Zero.smsRecipients).toHaveLength(0);
+    expect(stage2Zero.callCountdownEndsAt).toBeNull();
+
+    const stage3Zero = advanceToStage3CallEscalation(stage2Zero, []);
+    expect(stage3Zero.callEscalatedAt).toBeNull();
+    expect(stage3Zero.callRecipients).toHaveLength(0);
+
+    const chips = getEscalationTrailChips({
+      resolution: "ACTIVE",
+      escalationLog: stage2Zero,
+    });
+    expect(chips).toEqual(["Escalated to Doctor", "No Emergency Contacts Saved"]);
+    expect(chips.join(" ")).not.toContain("0 contacts");
+
+    expect(buildTelHref("+234 (803) 555-0199")).toBe("tel:+2348035550199");
+    const encodedSms = buildSmsHref("+234 803 555 0199", "Urgent: SpO2 88% & Pulse 132");
+    expect(encodedSms).toBe(
+      "sms:+2348035550199?body=Urgent%3A%20SpO2%2088%25%20%26%20Pulse%20132"
     );
   });
 });

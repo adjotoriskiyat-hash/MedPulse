@@ -80,26 +80,35 @@ export function AlertCardList({
                   </p>
                   {alert.escalationLog && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      {alert.escalationLog.smsDispatchedAt && (
-                        <span className="rounded-full bg-[#087E83]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#087E83]">
-                          Stage 2: SMS Dispatched (Sim ·{" "}
-                          {alert.escalationLog.smsRecipients.length}{" "}
-                          {alert.escalationLog.smsRecipients.length === 1
-                            ? "contact"
-                            : "contacts"}
-                          )
-                        </span>
-                      )}
-                      {alert.escalationLog.callEscalatedAt && (
-                        <span className="rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[10px] font-bold text-white">
-                          Stage 3: Auto-Call Queued (Sim ·{" "}
-                          {alert.escalationLog.callRecipients.length}{" "}
-                          {alert.escalationLog.callRecipients.length === 1
-                            ? "contact"
-                            : "contacts"}
-                          )
-                        </span>
-                      )}
+                      {alert.escalationLog.smsDispatchedAt &&
+                        alert.escalationLog.smsRecipients.length > 0 && (
+                          <span className="rounded-full bg-[#087E83]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#087E83]">
+                            Stage 2: SMS Dispatched (Sim ·{" "}
+                            {alert.escalationLog.smsRecipients.length}{" "}
+                            {alert.escalationLog.smsRecipients.length === 1
+                              ? "contact"
+                              : "contacts"}
+                            )
+                          </span>
+                        )}
+                      {alert.escalationLog.callEscalatedAt &&
+                        alert.escalationLog.callRecipients.length > 0 && (
+                          <span className="rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                            Stage 3: Auto-Call Queued (Sim ·{" "}
+                            {alert.escalationLog.callRecipients.length}{" "}
+                            {alert.escalationLog.callRecipients.length === 1
+                              ? "contact"
+                              : "contacts"}
+                            )
+                          </span>
+                        )}
+                      {!alert.escalationLog.smsDispatchedAt &&
+                        !alert.escalationLog.callEscalatedAt &&
+                        alert.escalationLog.smsRecipients.length === 0 && (
+                          <span className="rounded-full border border-[#DCE6E4] bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#6D8185]">
+                            No emergency contacts saved on vault
+                          </span>
+                        )}
                     </div>
                   )}
                 </div>
