@@ -1,3 +1,7 @@
+<p align="left">
+  <img src="public/brand/logo-light.png" alt="PulsePass Logo" width="88" />
+</p>
+
 # PulsePass (MedPulse)
 
 **Offline-First Personal Medical Vault, Drug Safety Guard, Protected QR Clinic Pass, and PulseGuard Wearable Simulator.**

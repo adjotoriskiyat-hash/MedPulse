@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
-import { Activity, AlertTriangle, Clock, HeartPulse, ShieldAlert } from "lucide-react";
+import { AlertTriangle, Clock, HeartPulse, ShieldAlert } from "lucide-react";
 import type { StageOneEmergencyStrip } from "@/lib/types";
 import { StageTwoRecordPanel } from "./StageTwoRecordPanel";
 
@@ -71,8 +72,16 @@ export function PublicPassViewer({ token }: PublicPassViewerProps) {
       <header className="border-b border-[#123B43] bg-[#123B43] text-white">
         <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-2 px-4 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#087E83]">
-              <Activity className="h-4 w-4" aria-hidden="true" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/15 bg-[#123B43]">
+              <Image
+                src="/brand/mark-dark.png"
+                alt="PulsePass logo"
+                width={32}
+                height={32}
+                unoptimized
+                priority
+                className="h-full w-full object-cover"
+              />
             </div>
             <div>
               <p className="text-sm font-bold leading-tight">PulsePass Clinic View</p>

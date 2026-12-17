@@ -1,11 +1,11 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import {
   AlertTriangle,
   CloudOff,
   Database,
-  Plus,
   RefreshCw,
   Stethoscope,
   UserRound,
@@ -57,8 +57,16 @@ export function AppHeader({
     <header className="sticky top-0 z-20 border-b border-[#DCE6E4] bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 lg:px-8">
         <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#123B43] text-white lg:hidden">
-            <Plus className="h-4 w-4 stroke-[2.75]" aria-hidden="true" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#DCE6E4] bg-[#F5F8F7] lg:hidden">
+            <Image
+              src="/brand/mark-light.png"
+              alt="PulsePass logo"
+              width={32}
+              height={32}
+              unoptimized
+              priority
+              className="h-full w-full object-cover"
+            />
           </div>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold tracking-tight text-[#19343A] sm:text-lg">

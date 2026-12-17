@@ -1,7 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeftRight, Plus, Stethoscope, UserRound } from "lucide-react";
+import { ArrowLeftRight, Stethoscope, UserRound } from "lucide-react";
 
 export interface ShellNavItem {
   id: string;
@@ -34,8 +35,16 @@ export function AppShell({
       {/* Fixed Desktop Deep Atlantic Sidebar */}
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-[#0E2F36] lg:bg-[#123B43] lg:text-white">
         <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#087E83] text-white shadow-xs">
-            <Plus className="h-5 w-5 stroke-[2.75]" aria-hidden="true" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/15 bg-[#123B43] shadow-xs">
+            <Image
+              src="/brand/mark-dark.png"
+              alt="PulsePass logo"
+              width={36}
+              height={36}
+              unoptimized
+              priority
+              className="h-full w-full object-cover"
+            />
           </div>
           <div className="min-w-0">
             <p className="text-base font-bold tracking-tight text-white">PulsePass</p>
