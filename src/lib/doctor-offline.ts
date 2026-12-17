@@ -9,7 +9,7 @@ import {
   getPatientLocally,
   getRecentVitalsLocally,
 } from "./db";
-import { createDemoPatient } from "./demo-patient";
+import { createDemoPatient, DEMO_PATIENT_ID } from "./demo-patient";
 import type {
   AuditEventRecord,
   PatientProfile,
@@ -89,6 +89,7 @@ export function loadDoctorAlertsCache(patientId: string): PulseAlertRecord[] {
 }
 
 export interface DoctorOfflineSnapshot {
+  patientId: string;
   vitals: VitalReading[];
   alerts: PulseAlertRecord[];
   auditEvents: AuditEventRecord[];
@@ -114,27 +115,41 @@ const DEFAULT_OFFLINE_DEPS: DoctorOfflineDeps = {
 };
 
 /**
+ * Resolves the active patientId on this device so `/doctor` tracks whichever profile
+ * (Adaora, Tunde, Zainab, or custom) was most recently active on `/` or has an active alarm.
+ */
+export async function resolveActiveDoctorPatientId(
+  explicitPatientId?: string,
+  deps: Pick<DoctorOfflineDeps, "getLatestPatient" | "loadPersistedAlarm"> = DEFAULT_OFFLINE_DEPS
+): Promise<string> {
+  if (explicitPatientId) {
+    return explicitPatientId;
+  }
+  const activeAlarm = deps.loadPersistedAlarm();
+  if (activeAlarm?.patientId) {
+    return activeAlarm.patientId;
+  }
+  const latestPatient = await deps.getLatestPatient();
+  if (latestPatient?.patientId) {
+    return latestPatient.patientId;
+  }
+  return DEMO_PATIENT_ID;
+}
+
+/**
  * Hydrates `/doctor` from local IndexedDB (`Dexie`) + persisted alarm/alert cache
  * when offline or when API requests fail on the same device.
  */
 export async function loadDoctorOfflineSnapshot(
-  patientId: string,
+  explicitPatientId?: string,
   deps: DoctorOfflineDeps = DEFAULT_OFFLINE_DEPS
 ): Promise<DoctorOfflineSnapshot> {
-  let effectivePatientId = patientId;
-  let recentVitals = await deps.getRecentVitals(effectivePatientId, 40);
+  const effectivePatientId = await resolveActiveDoctorPatientId(
+    explicitPatientId,
+    deps
+  );
 
-  if (recentVitals.length === 0) {
-    const latestPatient = await deps.getLatestPatient();
-    if (latestPatient && latestPatient.patientId !== effectivePatientId) {
-      const fallbackVitals = await deps.getRecentVitals(latestPatient.patientId, 40);
-      if (fallbackVitals.length > 0) {
-        effectivePatientId = latestPatient.patientId;
-        recentVitals = fallbackVitals;
-      }
-    }
-  }
-
+  const recentVitals = await deps.getRecentVitals(effectivePatientId, 40);
   const simulatedVitals = recentVitals
     .filter((v) => v.isSimulated)
     .sort((a, b) => a.deviceTimestamp.localeCompare(b.deviceTimestamp));
@@ -148,8 +163,8 @@ export async function loadDoctorOfflineSnapshot(
   if (savedAlarm && savedAlarm.phase === "ESCALATED") {
     const alertId =
       savedAlarm.activeAlertId ?? `local-alarm-${savedAlarm.simulationSessionId}`;
-    const alreadyPresent = localAlerts.some((a) => a.alertId === alertId);
-    if (!alreadyPresent) {
+    const existingEntry = localAlerts.find((a) => a.alertId === alertId);
+    if (!existingEntry) {
       const patient =
         (await deps.getPatient(effectivePatientId)) ?? createDemoPatient();
       const latestVital = savedAlarm.latestVital ?? vitals[vitals.length - 1] ?? null;
@@ -169,6 +184,7 @@ export async function loadDoctorOfflineSnapshot(
 
   const alerts = mergeDoctorAlerts([], localAlerts);
   return {
+    patientId: effectivePatientId,
     vitals,
     alerts,
     auditEvents,

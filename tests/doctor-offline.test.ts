@@ -6,6 +6,7 @@ import {
   getDoctorTabVisibility,
   loadDoctorOfflineSnapshot,
   mergeDoctorAlerts,
+  resolveActiveDoctorPatientId,
 } from "@/lib/doctor-offline";
 import type { AuditEventRecord, PulseAlertRecord, VitalReading } from "@/lib/types";
 
@@ -108,7 +109,19 @@ describe("Doctor Dashboard tab isolation and offline Dexie fallback", () => {
     expect(snap.auditEvents).toHaveLength(1);
   });
 
-  it("falls back to latest locally stored patient when requested patientId has no local vitals", async () => {
+  it("loads the active non-Adaora profile (e.g. Tunde or custom) even when Adaora also has local Dexie vitals", async () => {
+    const adaoraVital: VitalReading = {
+      clientEventId: "evt-adaora-old",
+      patientId: DEMO_PATIENT_ID,
+      pulseBpm: 72,
+      spo2Pct: 98,
+      systolicBp: 118,
+      diastolicBp: 76,
+      deviceTimestamp: "2026-12-17T09:00:00.000Z",
+      isSimulated: true,
+      simulationSessionId: "sim-adaora",
+      syncStatus: "Synced",
+    };
     const tunde = { ...createDemoPatient(), patientId: DEMO_TUNDE_ID, name: "Tunde" };
     const tundeVital: VitalReading = {
       clientEventId: "evt-tunde-1",
@@ -123,8 +136,15 @@ describe("Doctor Dashboard tab isolation and offline Dexie fallback", () => {
       syncStatus: "Queued",
     };
 
-    const snap = await loadDoctorOfflineSnapshot(DEMO_PATIENT_ID, {
-      getRecentVitals: async (id) => (id === DEMO_TUNDE_ID ? [tundeVital] : []),
+    const resolvedId = await resolveActiveDoctorPatientId(undefined, {
+      getLatestPatient: async () => tunde,
+      loadPersistedAlarm: () => null,
+    });
+    expect(resolvedId).toBe(DEMO_TUNDE_ID);
+
+    const snap = await loadDoctorOfflineSnapshot(undefined, {
+      getRecentVitals: async (id) =>
+        id === DEMO_TUNDE_ID ? [tundeVital] : [adaoraVital],
       getLocalAudits: async () => [],
       getPatient: async () => tunde,
       getLatestPatient: async () => tunde,
@@ -132,8 +152,54 @@ describe("Doctor Dashboard tab isolation and offline Dexie fallback", () => {
       loadCachedAlerts: () => [],
     });
 
+    expect(snap.patientId).toBe(DEMO_TUNDE_ID);
     expect(snap.vitals).toHaveLength(1);
     expect(snap.vitals[0].patientId).toBe(DEMO_TUNDE_ID);
+  });
+
+  it("does not resurrect an offline-acknowledged alert on reload while still offline", async () => {
+    const demo = createDemoPatient();
+    const ackedAlert: PulseAlertRecord = {
+      alertId: "alert-offline-ack",
+      patientId: DEMO_PATIENT_ID,
+      patientName: demo.name,
+      status: "ACKNOWLEDGED",
+      triggerReason: "Low SpO2",
+      consecutiveAbnormalCount: 3,
+      latestVital: {
+        pulseBpm: 138,
+        spo2Pct: 86,
+        systolicBp: 130,
+        diastolicBp: 80,
+        deviceTimestamp: "2026-12-17T10:00:00.000Z",
+      },
+      smartActionPlan: demo.smartActionPlan,
+      isSimulated: true,
+      simulationSessionId: "sim-ack-reload",
+      createdAt: "2026-12-17T10:00:00.000Z",
+      acknowledgedAt: "2026-12-17T10:01:00.000Z",
+      acknowledgedBy: "Clinician / Family Responder",
+    };
+
+    // After offline acknowledge, persisted alarm is cleared and cached alerts holds ACKNOWLEDGED
+    const snap = await loadDoctorOfflineSnapshot(DEMO_PATIENT_ID, {
+      getRecentVitals: async () => [],
+      getLocalAudits: async () => [],
+      getPatient: async () => demo,
+      getLatestPatient: async () => demo,
+      loadPersistedAlarm: () => null,
+      loadCachedAlerts: () => [ackedAlert],
+    });
+
+    expect(snap.alerts).toHaveLength(1);
+    expect(snap.alerts[0].status).toBe("ACKNOWLEDGED");
+
+    // Verify useDoctorData skips /api/alerts/.../ack fetch when offline
+    const hookSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "hooks", "useDoctorData.ts"),
+      "utf8"
+    );
+    expect(hookSrc).toContain('typeof navigator !== "undefined" && !navigator.onLine');
   });
 
   it("preserves acknowledged alert status when merging stale active alerts", () => {

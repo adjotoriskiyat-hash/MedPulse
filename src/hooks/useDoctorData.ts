@@ -9,9 +9,11 @@ import {
   shouldClearStaleLocalAlarm,
 } from "@/lib/alarm-storage";
 import { broadcastPulseMessage, subscribePulseMessages } from "@/lib/broadcast";
+import { DEMO_PATIENT_ID } from "@/lib/demo-patient";
 import {
   loadDoctorOfflineSnapshot,
   mergeDoctorAlerts,
+  resolveActiveDoctorPatientId,
   saveDoctorAlertsCache,
 } from "@/lib/doctor-offline";
 import type {
@@ -21,7 +23,13 @@ import type {
   VitalReading,
 } from "@/lib/types";
 
-export function useDoctorData(patientId: string) {
+export function useDoctorData(explicitPatientId?: string) {
+  const [activePatientId, setActivePatientId] = useState<string>(
+    explicitPatientId ?? DEMO_PATIENT_ID
+  );
+  const [patientResolved, setPatientResolved] = useState<boolean>(
+    Boolean(explicitPatientId)
+  );
   const [alerts, setAlerts] = useState<PulseAlertRecord[]>([]);
   const [vitals, setVitals] = useState<VitalReading[]>([]);
   const [accessLogs, setAccessLogs] = useState<AccessLogEntry[]>([]);
@@ -45,9 +53,32 @@ export function useDoctorData(patientId: string) {
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const resolved = await resolveActiveDoctorPatientId(explicitPatientId);
+        if (active) {
+          setActivePatientId(resolved);
+          setPatientResolved(true);
+        }
+      } catch {
+        if (active) setPatientResolved(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [explicitPatientId]);
+
   const hydrateFromLocalDexie = useCallback(async () => {
     try {
-      const snap = await loadDoctorOfflineSnapshot(patientId);
+      const snap = await loadDoctorOfflineSnapshot(
+        explicitPatientId ?? activePatientId
+      );
+      if (snap.patientId !== activePatientId) {
+        setActivePatientId(snap.patientId);
+      }
       if (snap.vitals.length > 0) {
         setVitals(snap.vitals);
       }
@@ -62,26 +93,31 @@ export function useDoctorData(patientId: string) {
     } catch {
       // IndexedDB unavailable in restricted environments.
     }
-  }, [patientId]);
+  }, [activePatientId, explicitPatientId]);
 
   const handleBridgeEscalated = useCallback(
     (alert: PulseAlertRecord) => {
       setAlerts((prev) => {
         const next = mergeDoctorAlerts(prev, [alert]);
-        saveDoctorAlertsCache(patientId, next);
+        saveDoctorAlertsCache(activePatientId, next);
+        if (alert.patientId !== activePatientId) {
+          saveDoctorAlertsCache(alert.patientId, next);
+        }
         return next;
       });
     },
-    [patientId]
+    [activePatientId]
   );
 
   const { preAlert, dismissPreAlert } = useDoctorAlarmBridge(
-    patientId,
+    activePatientId,
     browserOffline,
     handleBridgeEscalated
   );
 
   const pollServer = useCallback(async () => {
+    if (!patientResolved) return;
+
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       await hydrateFromLocalDexie();
       return;
@@ -91,15 +127,17 @@ export function useDoctorData(patientId: string) {
       const [alertsRes, vitalsRes, passRes, auditRes] = await Promise.all([
         fetch("/api/alerts?simulated=true", { cache: "no-store" }),
         fetch(
-          `/api/vitals/sync?patientId=${encodeURIComponent(patientId)}&simulated=true`,
+          `/api/vitals/sync?patientId=${encodeURIComponent(activePatientId)}&simulated=true`,
           { cache: "no-store" }
         ),
-        fetch(`/api/clinic-pass?patientId=${encodeURIComponent(patientId)}`, {
-          cache: "no-store",
-        }),
-        fetch(`/api/audit-events?patientId=${encodeURIComponent(patientId)}`, {
-          cache: "no-store",
-        }),
+        fetch(
+          `/api/clinic-pass?patientId=${encodeURIComponent(activePatientId)}`,
+          { cache: "no-store" }
+        ),
+        fetch(
+          `/api/audit-events?patientId=${encodeURIComponent(activePatientId)}`,
+          { cache: "no-store" }
+        ),
       ]);
 
       let anyApiSucceeded = false;
@@ -111,14 +149,14 @@ export function useDoctorData(patientId: string) {
           mode?: "mongodb" | "memory";
         };
         if (data.mode) setStorageMode(data.mode);
-        const saved = loadPersistedAlarm(patientId);
+        const saved = loadPersistedAlarm(activePatientId);
         if (shouldClearStaleLocalAlarm(saved, data.alerts)) {
           getSharedAlarmAudio().stop();
           clearPersistedAlarm();
         }
         setAlerts((prev) => {
           const next = mergeDoctorAlerts(prev, data.alerts);
-          saveDoctorAlertsCache(patientId, next);
+          saveDoctorAlertsCache(activePatientId, next);
           return next;
         });
       }
@@ -133,8 +171,7 @@ export function useDoctorData(patientId: string) {
         if (data.vitals.length > 0) {
           setVitals(data.vitals);
         } else {
-          // If remote has no vitals yet (e.g., queued locally offline), merge local Dexie vitals cleanly.
-          const snap = await loadDoctorOfflineSnapshot(patientId);
+          const snap = await loadDoctorOfflineSnapshot(activePatientId);
           if (snap.vitals.length > 0) setVitals(snap.vitals);
         }
       }
@@ -163,20 +200,24 @@ export function useDoctorData(patientId: string) {
     } catch {
       await hydrateFromLocalDexie();
     }
-  }, [hydrateFromLocalDexie, patientId]);
+  }, [activePatientId, hydrateFromLocalDexie, patientResolved]);
 
   useEffect(() => {
+    if (!patientResolved) return;
     void pollServer();
     const interval = setInterval(() => void pollServer(), 3000);
     return () => clearInterval(interval);
-  }, [pollServer]);
+  }, [patientResolved, pollServer]);
 
   useEffect(() => {
     return subscribePulseMessages((msg) => {
       if (msg.type === "ALERT_ESCALATED") {
         setAlerts((prev) => {
           const next = mergeDoctorAlerts(prev, [msg.alert]);
-          saveDoctorAlertsCache(patientId, next);
+          saveDoctorAlertsCache(activePatientId, next);
+          if (msg.alert.patientId !== activePatientId) {
+            saveDoctorAlertsCache(msg.alert.patientId, next);
+          }
           return next;
         });
       } else if (msg.type === "ALERT_ACKNOWLEDGED") {
@@ -193,14 +234,14 @@ export function useDoctorData(patientId: string) {
                 }
               : a
           );
-          saveDoctorAlertsCache(patientId, next);
+          saveDoctorAlertsCache(activePatientId, next);
           return next;
         });
       } else if (msg.type === "VITAL_RECORDED" && msg.vital.isSimulated) {
         setVitals((prev) => [...prev.slice(-29), msg.vital]);
       }
     });
-  }, [patientId]);
+  }, [activePatientId]);
 
   const acknowledgeAlert = useCallback(
     async (alertId: string) => {
@@ -208,7 +249,9 @@ export function useDoctorData(patientId: string) {
       const actor = "Clinician / Family Responder";
       getSharedAlarmAudio().stop();
       clearPersistedAlarm();
+
       setAlerts((prev) => {
+        const matched = prev.find((a) => a.alertId === alertId);
         const next = prev.map((a) =>
           a.alertId === alertId
             ? {
@@ -219,25 +262,36 @@ export function useDoctorData(patientId: string) {
               }
             : a
         );
-        saveDoctorAlertsCache(patientId, next);
+        saveDoctorAlertsCache(activePatientId, next);
+        if (matched && matched.patientId !== activePatientId) {
+          saveDoctorAlertsCache(matched.patientId, next);
+        }
         return next;
       });
+
       broadcastPulseMessage({
         type: "ALERT_ACKNOWLEDGED",
         alertId,
         acknowledgedBy: actor,
         acknowledgedAt: now,
       });
+
+      // Avoid network errors in console when offline; local cache + alarm storage already persisted ack.
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        return;
+      }
+
       await fetch(`/api/alerts/${encodeURIComponent(alertId)}/ack`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ acknowledgedBy: actor }),
       }).catch(() => {});
     },
-    [patientId]
+    [activePatientId]
   );
 
   return {
+    activePatientId,
     alerts,
     vitals,
     accessLogs,

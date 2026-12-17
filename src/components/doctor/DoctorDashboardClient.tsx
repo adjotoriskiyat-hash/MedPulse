@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { ArrowRight, BellRing, ClipboardList, LayoutDashboard } from "lucide-react";
 import { useDoctorData } from "@/hooks/useDoctorData";
-import { DEMO_PATIENT_ID } from "@/lib/demo-patient";
 import {
   getDoctorTabVisibility,
   type DoctorSection,
@@ -23,7 +22,7 @@ interface DoctorDashboardClientProps {
 }
 
 export function DoctorDashboardClient({
-  patientId = DEMO_PATIENT_ID,
+  patientId,
 }: DoctorDashboardClientProps) {
   const [section, setSection] = useState<DoctorSection>("overview");
   const data = useDoctorData(patientId);
