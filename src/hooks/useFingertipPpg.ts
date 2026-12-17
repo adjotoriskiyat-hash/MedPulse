@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { PPG, PPGMetrics, PPGState } from "@sontakey/ppg-js";
 import {
   CAPTURE_TARGET_SAMPLES,
@@ -15,6 +15,7 @@ import {
 
 const MAX_WAVEFORM_POINTS = 90;
 const WAVEFORM_FLUSH_MS = 75;
+const NO_FINGER_HINT_MS = 3000;
 
 const IDLE_GUIDANCE =
   "Tap Start Fingertip Check on a phone over HTTPS, then rest your fingertip gently over the rear camera and flash.";
@@ -22,11 +23,16 @@ const IDLE_GUIDANCE =
 const NO_TORCH_GUIDANCE =
   "No camera flash detected on this device — use a phone rear camera with flash, or hold your fingertip over the lens near a bright lamp.";
 
+const MULTI_LENS_ALIGNMENT_HINT =
+  "Shift fingertip slightly to cover the active main lens + flash lightly — don't press hard. (Multi-lens phones: try the top/main lens.)";
+
 export interface UseFingertipPpgResult {
+  videoRef: RefObject<HTMLVideoElement | null>;
   status: FingertipPpgStatus;
   isActive: boolean;
   isStarting: boolean;
   isCaptured: boolean;
+  showAlignmentHint: boolean;
   bpm: number | null;
   capturedBpm: number | null;
   capturedAt: string | null;
@@ -59,6 +65,7 @@ function disposePpgInstance(instance: PPG | null, cleanupListeners?: (() => void
 export function useFingertipPpg(): UseFingertipPpgResult {
   const [status, setStatus] = useState<FingertipPpgStatus>("idle");
   const [isStarting, setIsStarting] = useState(false);
+  const [showAlignmentHint, setShowAlignmentHint] = useState(false);
   const [bpm, setBpm] = useState<number | null>(null);
   const [capturedBpm, setCapturedBpm] = useState<number | null>(null);
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
@@ -70,14 +77,40 @@ export function useFingertipPpg(): UseFingertipPpgResult {
   const [waveform, setWaveform] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const instanceRef = useRef<PPG | null>(null);
   const cleanupListenersRef = useRef<(() => void) | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const noFingerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runIdRef = useRef(0);
   const waveformBufferRef = useRef<number[]>([]);
   const lastFlushRef = useRef(0);
   const samplesRef = useRef<number[]>([]);
   const statusRef = useRef<FingertipPpgStatus>("idle");
+
+  const clearNoFingerTimer = useCallback(() => {
+    if (noFingerTimerRef.current !== null) {
+      clearTimeout(noFingerTimerRef.current);
+      noFingerTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleAlignmentHint = useCallback(
+    (expectedRunId: number) => {
+      clearNoFingerTimer();
+      noFingerTimerRef.current = setTimeout(() => {
+        if (
+          runIdRef.current !== expectedRunId ||
+          statusRef.current !== "no_finger"
+        ) {
+          return;
+        }
+        setShowAlignmentHint(true);
+        setGuidance(MULTI_LENS_ALIGNMENT_HINT);
+      }, NO_FINGER_HINT_MS);
+    },
+    [clearNoFingerTimer]
+  );
 
   const updateStatus = useCallback((next: FingertipPpgStatus) => {
     statusRef.current = next;
@@ -85,6 +118,7 @@ export function useFingertipPpg(): UseFingertipPpgResult {
   }, []);
 
   const teardownInstance = useCallback(() => {
+    clearNoFingerTimer();
     abortRef.current?.abort();
     abortRef.current = null;
 
@@ -95,13 +129,17 @@ export function useFingertipPpg(): UseFingertipPpgResult {
     instanceRef.current = null;
     disposePpgInstance(instance, cleanupListeners);
 
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     waveformBufferRef.current = [];
-  }, []);
+  }, [clearNoFingerTimer]);
 
   const stop = useCallback(() => {
     runIdRef.current += 1;
     teardownInstance();
     setIsStarting(false);
+    setShowAlignmentHint(false);
 
     if (statusRef.current === "captured") {
       return;
@@ -142,6 +180,7 @@ export function useFingertipPpg(): UseFingertipPpgResult {
     const currentRunId = runIdRef.current;
     teardownInstance();
     samplesRef.current = [];
+    setShowAlignmentHint(false);
 
     if (
       typeof window === "undefined" ||
@@ -185,9 +224,20 @@ export function useFingertipPpg(): UseFingertipPpgResult {
         return;
       }
 
+      // Slightly relax finger-presence thresholds for multi-lens Android phones with wider
+      // flash-to-lens spacing while keeping metrics.quality.good gating strictly unchanged.
       const ppg = new ppgModule.PPG({
+        video: videoRef.current,
         signal: {
           hopSec: 1,
+          fingerState: {
+            settleSec: 5,
+            driftEnterFraction: 0.045,
+            presence: {
+              minRed: 35,
+              minRedShare: 0.42,
+            },
+          },
         },
         camera: {
           facingMode: "environment",
@@ -222,19 +272,25 @@ export function useFingertipPpg(): UseFingertipPpgResult {
           setCaptureProgress(0);
           setQualityGood(false);
           setQualityLabel("No finger");
+          setShowAlignmentHint(false);
           setGuidance(
             detectedTorch === false
               ? NO_TORCH_GUIDANCE
               : "Cover the rear camera lens and flash gently with your fingertip."
           );
+          scheduleAlignmentHint(currentRunId);
         } else if (mapped === "settling") {
+          clearNoFingerTimer();
+          setShowAlignmentHint(false);
           samplesRef.current = [];
           setBpm(null);
           setCaptureProgress(0);
           setQualityGood(false);
           setQualityLabel("Settling...");
-          setGuidance("Finger detected — hold still for ~6 seconds while signal stabilises.");
+          setGuidance("Finger detected — hold still for ~5 seconds while signal stabilises.");
         } else if (mapped === "measuring") {
+          clearNoFingerTimer();
+          setShowAlignmentHint(false);
           setQualityLabel("Collecting beats...");
           setGuidance("Measuring pulse — hold fingertip steady with light, even pressure.");
         }
@@ -249,6 +305,8 @@ export function useFingertipPpg(): UseFingertipPpgResult {
 
         const validBpm = sanitizeOpticalBpm(m.heartRate, good);
         if (good && validBpm !== null) {
+          clearNoFingerTimer();
+          setShowAlignmentHint(false);
           samplesRef.current.push(validBpm);
           const median = computeMedianBpm(samplesRef.current);
           const progress = computeCaptureProgress(
@@ -285,6 +343,9 @@ export function useFingertipPpg(): UseFingertipPpgResult {
         if (samplesRef.current.length === 0) {
           setBpm(null);
         }
+        if (statusRef.current === "no_finger") {
+          return;
+        }
         if (m.guidanceMessage) {
           setGuidance(m.guidanceMessage);
         }
@@ -316,6 +377,7 @@ export function useFingertipPpg(): UseFingertipPpgResult {
         );
         teardownInstance();
         setIsStarting(false);
+        setShowAlignmentHint(false);
         updateStatus("error");
         setBpm(null);
         setCaptureProgress(0);
@@ -356,6 +418,9 @@ export function useFingertipPpg(): UseFingertipPpgResult {
           ? "Cover the rear camera lens and flash gently with your fingertip."
           : NO_TORCH_GUIDANCE
       );
+      if (statusRef.current === "no_finger") {
+        scheduleAlignmentHint(currentRunId);
+      }
     } catch (err) {
       if (runIdRef.current !== currentRunId) {
         disposePpgInstance(localPpg, removeLocalListeners);
@@ -368,6 +433,7 @@ export function useFingertipPpg(): UseFingertipPpgResult {
         "Unable to start fingertip camera PPG on this device."
       );
       setIsStarting(false);
+      setShowAlignmentHint(false);
       updateStatus("error");
       setBpm(null);
       setCaptureProgress(0);
@@ -376,7 +442,7 @@ export function useFingertipPpg(): UseFingertipPpgResult {
       setError(msg);
       setGuidance(msg);
     }
-  }, [teardownInstance, updateStatus]);
+  }, [clearNoFingerTimer, scheduleAlignmentHint, teardownInstance, updateStatus]);
 
   useEffect(() => {
     return () => {
@@ -389,10 +455,12 @@ export function useFingertipPpg(): UseFingertipPpgResult {
     status === "no_finger" || status === "settling" || status === "measuring";
 
   return {
+    videoRef,
     status,
     isActive,
     isStarting,
     isCaptured: status === "captured",
+    showAlignmentHint,
     bpm,
     capturedBpm,
     capturedAt,

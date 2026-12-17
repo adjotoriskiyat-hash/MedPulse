@@ -21,18 +21,18 @@ export function VitalMetricsStrip({
   );
 
   return (
-    <div className="grid gap-3.5 sm:grid-cols-3">
-      <div className="rounded-xl border border-[#DCE6E4] bg-white p-4 shadow-xs">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6D8185]">
-            <HeartPulse className="h-4 w-4 text-[#087E83]" /> HEART RATE
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5">
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-3 shadow-xs sm:p-4">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="flex items-center gap-1 text-[10px] font-bold tracking-wider uppercase text-[#6D8185] sm:gap-1.5 sm:text-[11px]">
+            <HeartPulse className="h-3.5 w-3.5 shrink-0 text-[#087E83] sm:h-4 sm:w-4" /> HEART RATE
           </span>
-          <span className="rounded-full bg-[#6D28D9] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+          <span className="rounded-full bg-[#6D28D9] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white sm:px-2 sm:text-[10px]">
             TEST
           </span>
         </div>
         <p
-          className={`mt-2 text-3xl font-extrabold tracking-tight ${
+          className={`mt-1.5 text-2xl font-extrabold tracking-tight sm:mt-2 sm:text-3xl ${
             pulseHigh ? "text-[#DC2626]" : "text-[#19343A]"
           }`}
         >
@@ -40,42 +40,42 @@ export function VitalMetricsStrip({
           <span className="text-xs font-semibold text-[#6D8185]">BPM</span>
         </p>
         <p className="mt-1 text-[11px] text-[#6D8185]">
-          Alert threshold: &gt; 125 or &lt; 45 BPM
+          Alert: &gt; 125 or &lt; 45 BPM
         </p>
       </div>
 
-      <div className="rounded-xl border border-[#DCE6E4] bg-white p-4 shadow-xs">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6D8185]">
-            <Wind className="h-4 w-4 text-[#6D28D9]" /> SpO₂
+      <div className="rounded-xl border border-[#DCE6E4] bg-white p-3 shadow-xs sm:p-4">
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="flex items-center gap-1 text-[10px] font-bold tracking-wider uppercase text-[#6D8185] sm:gap-1.5 sm:text-[11px]">
+            <Wind className="h-3.5 w-3.5 shrink-0 text-[#6D28D9] sm:h-4 sm:w-4" /> SpO₂
           </span>
-          <span className="rounded-full bg-[#6D28D9] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
+          <span className="rounded-full bg-[#6D28D9] px-1.5 py-0.5 text-[9px] font-bold uppercase text-white sm:px-2 sm:text-[10px]">
             TEST
           </span>
         </div>
         <p
-          className={`mt-2 text-3xl font-extrabold tracking-tight ${
+          className={`mt-1.5 text-2xl font-extrabold tracking-tight sm:mt-2 sm:text-3xl ${
             spo2Low ? "text-[#DC2626]" : "text-[#19343A]"
           }`}
         >
           {latestVital ? `${latestVital.spo2Pct}%` : "--"}
         </p>
         <p className="mt-1 text-[11px] text-[#6D8185]">
-          Alert threshold: &lt; 92% SpO₂
+          Alert: &lt; 92% SpO₂
         </p>
       </div>
 
-      <div className="rounded-xl border border-[#DCE6E4] bg-white p-4 shadow-xs">
+      <div className="col-span-2 rounded-xl border border-[#DCE6E4] bg-white p-3 shadow-xs sm:col-span-1 sm:p-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-[#6D8185]">
-            <Activity className="h-4 w-4 text-[#087E83]" /> BLOOD PRESSURE
+          <span className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider uppercase text-[#6D8185] sm:text-[11px]">
+            <Activity className="h-3.5 w-3.5 shrink-0 text-[#087E83] sm:h-4 sm:w-4" /> BLOOD PRESSURE
           </span>
           <span className="rounded-full bg-[#6D28D9] px-2 py-0.5 text-[10px] font-bold uppercase text-white">
             TEST · {Math.min(abnormalStreak, 3)}/3
           </span>
         </div>
         <p
-          className={`mt-2 text-3xl font-extrabold tracking-tight ${
+          className={`mt-1.5 text-2xl font-extrabold tracking-tight sm:mt-2 sm:text-3xl ${
             bpHigh ? "text-[#DC2626]" : "text-[#19343A]"
           }`}
         >

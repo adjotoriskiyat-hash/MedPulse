@@ -7,8 +7,10 @@ import { buildWaveformPoints } from "@/lib/optical-pulse-utils";
 interface OpticalPreviewViewportProps {
   mode: "face" | "fingertip";
   videoRef: RefObject<HTMLVideoElement | null>;
+  fingertipVideoRef: RefObject<HTMLVideoElement | null>;
   faceActive: boolean;
   fingertipActive: boolean;
+  showAlignmentHint?: boolean;
   waveform: readonly number[];
   torchSupported: boolean | null;
 }
@@ -16,8 +18,10 @@ interface OpticalPreviewViewportProps {
 export function OpticalPreviewViewport({
   mode,
   videoRef,
+  fingertipVideoRef,
   faceActive,
   fingertipActive,
+  showAlignmentHint = false,
   waveform,
   torchSupported,
 }: OpticalPreviewViewportProps) {
@@ -55,10 +59,10 @@ export function OpticalPreviewViewport({
     );
   }
 
-  const points = buildWaveformPoints(waveform, 280, 96, 10);
+  const points = buildWaveformPoints(waveform, 280, 88, 8);
 
   return (
-    <div className="flex h-44 w-full flex-col justify-between rounded-xl border border-[#DCE6E4] bg-[#123B43] p-3.5 text-white">
+    <div className="flex min-h-[11rem] w-full flex-col justify-between gap-2 rounded-xl border border-[#DCE6E4] bg-[#123B43] p-3.5 text-white">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <span className="inline-flex items-center gap-1.5 font-semibold text-[#CFE4E4]">
           <Activity className="h-3.5 w-3.5 text-[#5EEAD4]" />
@@ -74,19 +78,51 @@ export function OpticalPreviewViewport({
         </span>
       </div>
 
-      <div className="flex flex-1 items-center justify-center py-1">
+      {/* Compact live rear-lens alignment swatch so multi-lens phone users see warm red coverage */}
+      <div className="flex items-center gap-2.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5">
+        <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-md border border-white/25 bg-[#0A252A]">
+          <video
+            ref={fingertipVideoRef}
+            autoPlay
+            muted
+            playsInline
+            className={`h-full w-full object-cover transition-opacity ${
+              fingertipActive ? "opacity-100" : "opacity-0"
+            }`}
+          />
+          {!fingertipActive && (
+            <span className="absolute inset-0 flex items-center justify-center text-[9px] font-bold text-[#94B8B8]">
+              LENS
+            </span>
+          )}
+        </div>
+        <div className="min-w-0 flex-1 text-[11px] leading-snug">
+          <p className="font-semibold text-white">
+            {showAlignmentHint
+              ? "Adjust finger until swatch turns warm red"
+              : fingertipActive
+                ? "Active lens view — aim for solid warm red glow"
+                : "Lens alignment swatch (active while measuring)"}
+          </p>
+          <p className="truncate text-[10px] text-[#CFE4E4]">
+            Multi-lens phones: lightly cover top/main lens + flash.
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-1 items-center justify-center">
         {points ? (
           <svg
-            viewBox="0 0 280 96"
-            className="h-24 w-full overflow-visible"
+            viewBox="0 0 280 88"
+            className="h-20 w-full overflow-visible"
             role="img"
             aria-label="Live fingertip optical pulse waveform"
           >
             <line
               x1="0"
-              y1="48"
+              y1="44"
               x2="280"
-              y2="48"
+              y2="44"
               stroke="rgba(255,255,255,0.16)"
               strokeDasharray="4 4"
             />
@@ -100,7 +136,7 @@ export function OpticalPreviewViewport({
             />
           </svg>
         ) : (
-          <p className="max-w-[230px] text-center text-[11px] text-[#CFE4E4]">
+          <p className="max-w-[240px] py-2 text-center text-[11px] text-[#CFE4E4]">
             {fingertipActive
               ? "Waiting for rear camera optical pulse samples..."
               : "Cover your phone's rear lens & flash gently with a fingertip to see live pulse waves."}

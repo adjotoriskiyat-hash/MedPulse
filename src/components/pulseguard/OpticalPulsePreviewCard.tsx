@@ -46,16 +46,13 @@ export function OpticalPulsePreviewCard() {
     stopAll();
     setMode(nextMode);
   };
-
   const isFace = mode === "face";
   const isActive = isFace ? face.isActive : fingertip.isActive;
   const isStarting = isFace ? face.isStarting : fingertip.isStarting;
   const isCaptured = isFace ? face.isCaptured : fingertip.isCaptured;
-
   const badge = isFace
     ? getFaceStatusBadge(face.status)
     : getFingertipStatusBadge(fingertip.status, fingertip.qualityGood);
-
   const qualitySummary = isFace
     ? face.confidence !== null
       ? `Confidence ${face.confidence}%${face.signalQuality !== null ? ` · Signal ${face.signalQuality}%` : ""}`
@@ -156,8 +153,10 @@ export function OpticalPulsePreviewCard() {
             <OpticalPreviewViewport
               mode={mode}
               videoRef={face.videoRef}
+              fingertipVideoRef={fingertip.videoRef}
               faceActive={face.isActive}
               fingertipActive={fingertip.isActive}
+              showAlignmentHint={fingertip.showAlignmentHint}
               waveform={fingertip.waveform}
               torchSupported={fingertip.torchSupported}
             />
