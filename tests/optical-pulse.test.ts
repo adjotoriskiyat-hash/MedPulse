@@ -4,6 +4,9 @@ import { createRppgAppAdapter } from "@elata-biosciences/rppg-web";
 import { describe, expect, it } from "vitest";
 import {
   buildWaveformPoints,
+  CAPTURE_TARGET_SAMPLES,
+  computeCaptureProgress,
+  computeMedianBpm,
   createRppgAdapterSource,
   formatCameraError,
   getFaceStatusBadge,
@@ -56,6 +59,13 @@ describe("Optical Pulse Preview helpers and guardrails", () => {
       tone: "good",
     });
     expect(getFingertipStatusBadge("measuring", false).tone).toBe("active");
+
+    expect(
+      getFaceStatusBadge("captured")
+    ).toEqual({ label: "Captured", tone: "good" });
+    expect(
+      getFingertipStatusBadge("captured", true)
+    ).toEqual({ label: "Captured", tone: "good" });
 
     expect(toQualityPercent(0.846)).toBe(85);
     expect(toQualityPercent(-0.2)).toBe(0);
@@ -238,5 +248,22 @@ describe("Optical Pulse Preview helpers and guardrails", () => {
     });
     (normalized.default as (arg: unknown) => void)("/pkg/rppg_wasm_bg.wasm");
     expect(capturedArg).toEqual({ module_or_path: "/pkg/rppg_wasm_bg.wasm" });
+  });
+
+  it("computes outlier-resistant median BPM and bounded capture progress", () => {
+    // Rejects high/low spikes via median and filters out non-physiological values
+    expect(computeMedianBpm([70, 72, 71, 145, 73, 42, 72])).toBe(72);
+    expect(computeMedianBpm([68, 70, 74, 180])).toBe(72);
+    expect(computeMedianBpm([10, 300, Number.NaN])).toBeNull();
+    expect(computeMedianBpm([])).toBeNull();
+
+    // Capture progress clamps cleanly to 0..100
+    expect(computeCaptureProgress(0, CAPTURE_TARGET_SAMPLES.face)).toBe(0);
+    expect(computeCaptureProgress(5, CAPTURE_TARGET_SAMPLES.face)).toBe(50);
+    expect(computeCaptureProgress(10, CAPTURE_TARGET_SAMPLES.face)).toBe(100);
+    expect(computeCaptureProgress(15, CAPTURE_TARGET_SAMPLES.face)).toBe(100);
+    expect(computeCaptureProgress(4, CAPTURE_TARGET_SAMPLES.fingertip)).toBe(50);
+    expect(computeCaptureProgress(-2, CAPTURE_TARGET_SAMPLES.fingertip)).toBe(0);
+    expect(computeCaptureProgress(3, 0)).toBe(0);
   });
 });

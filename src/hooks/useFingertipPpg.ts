@@ -3,8 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PPG, PPGMetrics, PPGState } from "@sontakey/ppg-js";
 import {
+  CAPTURE_TARGET_SAMPLES,
+  computeCaptureProgress,
+  computeMedianBpm,
   formatCameraError,
   mapFingertipState,
+  MIN_MANUAL_CAPTURE_SAMPLES,
   sanitizeOpticalBpm,
   type FingertipPpgStatus,
 } from "@/lib/optical-pulse-utils";
@@ -22,7 +26,11 @@ export interface UseFingertipPpgResult {
   status: FingertipPpgStatus;
   isActive: boolean;
   isStarting: boolean;
+  isCaptured: boolean;
   bpm: number | null;
+  capturedBpm: number | null;
+  capturedAt: string | null;
+  captureProgress: number;
   guidance: string;
   qualityGood: boolean;
   qualityLabel: string;
@@ -52,6 +60,9 @@ export function useFingertipPpg(): UseFingertipPpgResult {
   const [status, setStatus] = useState<FingertipPpgStatus>("idle");
   const [isStarting, setIsStarting] = useState(false);
   const [bpm, setBpm] = useState<number | null>(null);
+  const [capturedBpm, setCapturedBpm] = useState<number | null>(null);
+  const [capturedAt, setCapturedAt] = useState<string | null>(null);
+  const [captureProgress, setCaptureProgress] = useState(0);
   const [guidance, setGuidance] = useState<string>(IDLE_GUIDANCE);
   const [qualityGood, setQualityGood] = useState(false);
   const [qualityLabel, setQualityLabel] = useState<string>("Idle");
@@ -65,6 +76,13 @@ export function useFingertipPpg(): UseFingertipPpgResult {
   const runIdRef = useRef(0);
   const waveformBufferRef = useRef<number[]>([]);
   const lastFlushRef = useRef(0);
+  const samplesRef = useRef<number[]>([]);
+  const statusRef = useRef<FingertipPpgStatus>("idle");
+
+  const updateStatus = useCallback((next: FingertipPpgStatus) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
 
   const teardownInstance = useCallback(() => {
     abortRef.current?.abort();
@@ -84,29 +102,58 @@ export function useFingertipPpg(): UseFingertipPpgResult {
     runIdRef.current += 1;
     teardownInstance();
     setIsStarting(false);
-    setStatus("idle");
+
+    if (statusRef.current === "captured") {
+      return;
+    }
+
+    if (samplesRef.current.length >= MIN_MANUAL_CAPTURE_SAMPLES) {
+      const median = computeMedianBpm(samplesRef.current);
+      if (median !== null) {
+        setBpm(median);
+        setCapturedBpm(median);
+        setCapturedAt(new Date().toISOString());
+        setCaptureProgress(100);
+        setQualityGood(true);
+        setQualityLabel("Spot check captured");
+        setError(null);
+        setGuidance("Spot check stopped early — median reading kept.");
+        updateStatus("captured");
+        return;
+      }
+    }
+
+    samplesRef.current = [];
+    updateStatus("idle");
     setBpm(null);
+    setCapturedBpm(null);
+    setCapturedAt(null);
+    setCaptureProgress(0);
     setQualityGood(false);
     setQualityLabel("Idle");
     setTorchSupported(null);
     setWaveform([]);
     setError(null);
     setGuidance(IDLE_GUIDANCE);
-  }, [teardownInstance]);
+  }, [teardownInstance, updateStatus]);
 
   const start = useCallback(async () => {
     runIdRef.current += 1;
     const currentRunId = runIdRef.current;
     teardownInstance();
+    samplesRef.current = [];
 
     if (
       typeof window === "undefined" ||
       !window.isSecureContext ||
       !navigator.mediaDevices?.getUserMedia
     ) {
-      setStatus("error");
+      updateStatus("error");
       setIsStarting(false);
       setBpm(null);
+      setCapturedBpm(null);
+      setCapturedAt(null);
+      setCaptureProgress(0);
       setQualityGood(false);
       setQualityLabel("Unavailable");
       setError(
@@ -119,10 +166,13 @@ export function useFingertipPpg(): UseFingertipPpgResult {
     setIsStarting(true);
     setError(null);
     setBpm(null);
+    setCapturedBpm(null);
+    setCapturedAt(null);
+    setCaptureProgress(0);
     setQualityGood(false);
     setQualityLabel("Starting camera...");
     setWaveform([]);
-    setStatus("no_finger");
+    updateStatus("no_finger");
     setGuidance("Starting rear camera and flash — keep fingertip ready over the lens.");
 
     let localPpg: PPG | null = null;
@@ -136,6 +186,9 @@ export function useFingertipPpg(): UseFingertipPpgResult {
       }
 
       const ppg = new ppgModule.PPG({
+        signal: {
+          hopSec: 1,
+        },
         camera: {
           facingMode: "environment",
           torch: true,
@@ -162,9 +215,11 @@ export function useFingertipPpg(): UseFingertipPpgResult {
       const onState = (ev: CustomEvent<{ state: PPGState; reason: string | null }>) => {
         if (runIdRef.current !== currentRunId) return;
         const mapped = mapFingertipState(ev.detail.state);
-        setStatus(mapped);
+        updateStatus(mapped);
         if (mapped === "no_finger") {
+          samplesRef.current = [];
           setBpm(null);
+          setCaptureProgress(0);
           setQualityGood(false);
           setQualityLabel("No finger");
           setGuidance(
@@ -173,7 +228,9 @@ export function useFingertipPpg(): UseFingertipPpgResult {
               : "Cover the rear camera lens and flash gently with your fingertip."
           );
         } else if (mapped === "settling") {
+          samplesRef.current = [];
           setBpm(null);
+          setCaptureProgress(0);
           setQualityGood(false);
           setQualityLabel("Settling...");
           setGuidance("Finger detected — hold still for ~6 seconds while signal stabilises.");
@@ -189,7 +246,45 @@ export function useFingertipPpg(): UseFingertipPpgResult {
         const good = Boolean(m.quality?.good);
         setQualityGood(good);
         setQualityLabel(good ? "Good signal" : (m.quality?.reason ?? "Checking signal"));
-        setBpm(sanitizeOpticalBpm(m.heartRate, good));
+
+        const validBpm = sanitizeOpticalBpm(m.heartRate, good);
+        if (good && validBpm !== null) {
+          samplesRef.current.push(validBpm);
+          const median = computeMedianBpm(samplesRef.current);
+          const progress = computeCaptureProgress(
+            samplesRef.current.length,
+            CAPTURE_TARGET_SAMPLES.fingertip
+          );
+          setBpm(median);
+          setCaptureProgress(progress);
+
+          if (
+            median !== null &&
+            samplesRef.current.length >= CAPTURE_TARGET_SAMPLES.fingertip
+          ) {
+            runIdRef.current += 1;
+            disposePpgInstance(localPpg, removeLocalListeners);
+            teardownInstance();
+            setCapturedBpm(median);
+            setCapturedAt(new Date().toISOString());
+            setCaptureProgress(100);
+            setQualityGood(true);
+            setQualityLabel("Spot check captured");
+            updateStatus("captured");
+            setGuidance("Spot check complete — rear camera and flash turned off automatically.");
+            return;
+          }
+
+          setGuidance(
+            m.guidanceMessage ||
+              "Good signal — keep fingertip still while capturing median reading."
+          );
+          return;
+        }
+
+        if (samplesRef.current.length === 0) {
+          setBpm(null);
+        }
         if (m.guidanceMessage) {
           setGuidance(m.guidanceMessage);
         }
@@ -221,8 +316,9 @@ export function useFingertipPpg(): UseFingertipPpgResult {
         );
         teardownInstance();
         setIsStarting(false);
-        setStatus("error");
+        updateStatus("error");
         setBpm(null);
+        setCaptureProgress(0);
         setQualityGood(false);
         setQualityLabel("Error");
         setError(msg);
@@ -246,8 +342,6 @@ export function useFingertipPpg(): UseFingertipPpgResult {
 
       await ppg.start(controller.signal);
 
-      // Guard against stop/collapse/unmount occurring while getUserMedia or _openCamera was pending:
-      // PPGMonitor does not re-check AbortSignal after _openCamera resolves, so dispose the local handle directly.
       if (runIdRef.current !== currentRunId) {
         disposePpgInstance(localPpg, removeLocalListeners);
         teardownInstance();
@@ -274,14 +368,15 @@ export function useFingertipPpg(): UseFingertipPpgResult {
         "Unable to start fingertip camera PPG on this device."
       );
       setIsStarting(false);
-      setStatus("error");
+      updateStatus("error");
       setBpm(null);
+      setCaptureProgress(0);
       setQualityGood(false);
       setQualityLabel("Unavailable");
       setError(msg);
       setGuidance(msg);
     }
-  }, [teardownInstance]);
+  }, [teardownInstance, updateStatus]);
 
   useEffect(() => {
     return () => {
@@ -297,7 +392,11 @@ export function useFingertipPpg(): UseFingertipPpgResult {
     status,
     isActive,
     isStarting,
+    isCaptured: status === "captured",
     bpm,
+    capturedBpm,
+    capturedAt,
+    captureProgress,
     guidance,
     qualityGood,
     qualityLabel,

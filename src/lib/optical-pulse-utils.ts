@@ -5,6 +5,7 @@ export type FingertipPpgStatus =
   | "no_finger"
   | "settling"
   | "measuring"
+  | "captured"
   | "error";
 
 export type FaceRppgStatus =
@@ -12,8 +13,17 @@ export type FaceRppgStatus =
   | "starting"
   | "warming_up"
   | "measuring"
+  | "captured"
   | "degraded"
   | "error";
+
+export const CAPTURE_TARGET_SAMPLES = {
+  face: 10,
+  fingertip: 8,
+} as const;
+
+export const MIN_MANUAL_CAPTURE_SAMPLES = 3;
+export const FACE_DIP_TOLERANCE_MS = 3000;
 
 export type OpticalBadgeTone = "good" | "active" | "error" | "idle";
 
@@ -25,6 +35,8 @@ export interface OpticalStatusBadge {
 /** Derive status pill copy and tone for Face rPPG mode. */
 export function getFaceStatusBadge(status: FaceRppgStatus): OpticalStatusBadge {
   switch (status) {
+    case "captured":
+      return { label: "Captured", tone: "good" };
     case "measuring":
       return { label: "Signal locked", tone: "good" };
     case "warming_up":
@@ -46,6 +58,8 @@ export function getFingertipStatusBadge(
   qualityGood: boolean
 ): OpticalStatusBadge {
   switch (status) {
+    case "captured":
+      return { label: "Captured", tone: "good" };
     case "measuring":
       return qualityGood
         ? { label: "Good signal", tone: "good" }
@@ -88,6 +102,34 @@ export function sanitizeOpticalBpm(
     return null;
   }
   return rounded;
+}
+
+/** Compute an outlier-resistant rounded median BPM from valid physiological samples. */
+export function computeMedianBpm(samples: readonly number[]): number | null {
+  const valid = samples
+    .filter((v) => typeof v === "number" && Number.isFinite(v) && v >= 35 && v <= 220)
+    .sort((a, b) => a - b);
+
+  if (valid.length === 0) {
+    return null;
+  }
+
+  const mid = Math.floor(valid.length / 2);
+  const median =
+    valid.length % 2 === 1 ? valid[mid] : (valid[mid - 1] + valid[mid]) / 2;
+  return Math.round(median);
+}
+
+/** Compute bounded 0..100 spot-check capture progress percentage. */
+export function computeCaptureProgress(
+  sampleCount: number,
+  targetSamples: number
+): number {
+  if (!Number.isFinite(sampleCount) || !Number.isFinite(targetSamples) || targetSamples <= 0) {
+    return 0;
+  }
+  const pct = Math.round((Math.max(0, sampleCount) / targetSamples) * 100);
+  return Math.max(0, Math.min(100, pct));
 }
 
 /** Clamp a 0..1 ratio to an integer 0..100 percentage. */

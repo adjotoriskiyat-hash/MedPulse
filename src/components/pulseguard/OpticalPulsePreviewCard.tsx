@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Fingerprint,
+  Info,
   ShieldCheck,
   Watch,
 } from "lucide-react";
@@ -23,7 +24,6 @@ type PreviewMode = "face" | "fingertip";
 export function OpticalPulsePreviewCard() {
   const [expanded, setExpanded] = useState(false);
   const [mode, setMode] = useState<PreviewMode>("face");
-
   const face = useFaceRppg();
   const fingertip = useFingertipPpg();
 
@@ -50,6 +50,7 @@ export function OpticalPulsePreviewCard() {
   const isFace = mode === "face";
   const isActive = isFace ? face.isActive : fingertip.isActive;
   const isStarting = isFace ? face.isStarting : fingertip.isStarting;
+  const isCaptured = isFace ? face.isCaptured : fingertip.isCaptured;
 
   const badge = isFace
     ? getFaceStatusBadge(face.status)
@@ -59,7 +60,7 @@ export function OpticalPulsePreviewCard() {
     ? face.confidence !== null
       ? `Confidence ${face.confidence}%${face.signalQuality !== null ? ` · Signal ${face.signalQuality}%` : ""}`
       : null
-    : fingertip.isActive
+    : fingertip.isActive || fingertip.isCaptured
       ? fingertip.qualityLabel
       : null;
 
@@ -115,7 +116,7 @@ export function OpticalPulsePreviewCard() {
       </div>
 
       {expanded && (
-        <div className="mt-4 space-y-4 border-t border-[#DCE6E4] pt-4">
+        <div className="mt-4 space-y-3.5 border-t border-[#DCE6E4] pt-4">
           <div
             role="tablist"
             aria-label="Optical pulse sensor mode"
@@ -160,26 +161,36 @@ export function OpticalPulsePreviewCard() {
               waveform={fingertip.waveform}
               torchSupported={fingertip.torchSupported}
             />
-
             <OpticalReadoutPanel
               mode={mode}
               badge={badge}
               qualitySummary={qualitySummary}
-              bpm={isFace ? face.bpm : fingertip.bpm}
+              bpm={isFace ? (face.capturedBpm ?? face.bpm) : (fingertip.capturedBpm ?? fingertip.bpm)}
+              capturedAt={isFace ? face.capturedAt : fingertip.capturedAt}
+              captureProgress={isFace ? face.captureProgress : fingertip.captureProgress}
               guidance={isFace ? face.guidance : fingertip.guidance}
               error={isFace ? face.error : fingertip.error}
               isActive={isActive}
               isStarting={isStarting}
+              isCaptured={isCaptured}
               onStartOrStop={handleStartOrStop}
             />
           </div>
 
-          <p className="flex items-center gap-1.5 text-[11px] text-[#6D8185]">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#087E83]" />
-            <span>
-              Experimental hardware preview — not clinically validated, not for diagnosis, and never triggers emergency alarms.
-            </span>
-          </p>
+          <div className="space-y-1.5 text-[11px] text-[#6D8185]">
+            <p className="flex items-start gap-1.5">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087E83]" />
+              <span>
+                Camera preview measures Heart Rate (BPM) only. SpO₂ and Blood Pressure require dedicated PulseGuard wearable hardware (test via the Scenario Simulator above).
+              </span>
+            </p>
+            <p className="flex items-start gap-1.5">
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087E83]" />
+              <span>
+                Experimental hardware preview — not clinically validated, not for diagnosis, and never triggers emergency alarms.
+              </span>
+            </p>
+          </div>
         </div>
       )}
     </div>

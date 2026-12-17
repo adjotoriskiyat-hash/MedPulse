@@ -3,24 +3,33 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { RppgSession } from "@elata-biosciences/rppg-web";
 import {
+  CAPTURE_TARGET_SAMPLES,
+  computeCaptureProgress,
+  computeMedianBpm,
   createRppgAdapterSource,
+  FACE_DIP_TOLERANCE_MS,
   formatCameraError,
+  MIN_MANUAL_CAPTURE_SAMPLES,
   normalizeWasmModuleExport,
   sanitizeOpticalBpm,
   toQualityPercent,
   type FaceRppgStatus,
 } from "@/lib/optical-pulse-utils";
 
-const POLL_INTERVAL_MS = 500;
+const POLL_INTERVAL_MS = 600;
 const IDLE_GUIDANCE =
-  "Tap Start Face Check to preview contactless pulse sensing locally via your front camera (never uploaded).";
+  "Tap Start Face Check to run a short on-device spot check via your front camera (never uploaded).";
 
 export interface UseFaceRppgResult {
   videoRef: RefObject<HTMLVideoElement | null>;
   status: FaceRppgStatus;
   isActive: boolean;
   isStarting: boolean;
+  isCaptured: boolean;
   bpm: number | null;
+  capturedBpm: number | null;
+  capturedAt: string | null;
+  captureProgress: number;
   confidence: number | null;
   signalQuality: number | null;
   guidance: string;
@@ -46,14 +55,25 @@ export function useFaceRppg(): UseFaceRppgResult {
   const sessionRef = useRef<RppgSession | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const runIdRef = useRef(0);
+  const samplesRef = useRef<number[]>([]);
+  const lastGoodAtRef = useRef<number | null>(null);
+  const statusRef = useRef<FaceRppgStatus>("idle");
 
   const [status, setStatus] = useState<FaceRppgStatus>("idle");
   const [isStarting, setIsStarting] = useState(false);
   const [bpm, setBpm] = useState<number | null>(null);
+  const [capturedBpm, setCapturedBpm] = useState<number | null>(null);
+  const [capturedAt, setCapturedAt] = useState<string | null>(null);
+  const [captureProgress, setCaptureProgress] = useState(0);
   const [confidence, setConfidence] = useState<number | null>(null);
   const [signalQuality, setSignalQuality] = useState<number | null>(null);
   const [guidance, setGuidance] = useState<string>(IDLE_GUIDANCE);
   const [error, setError] = useState<string | null>(null);
+
+  const updateStatus = useCallback((next: FaceRppgStatus) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
 
   const teardownMediaAndSession = useCallback(() => {
     if (pollTimerRef.current !== null) {
@@ -82,27 +102,56 @@ export function useFaceRppg(): UseFaceRppgResult {
     runIdRef.current += 1;
     teardownMediaAndSession();
     setIsStarting(false);
-    setStatus("idle");
+
+    if (statusRef.current === "captured") {
+      return;
+    }
+
+    if (samplesRef.current.length >= MIN_MANUAL_CAPTURE_SAMPLES) {
+      const median = computeMedianBpm(samplesRef.current);
+      if (median !== null) {
+        setBpm(median);
+        setCapturedBpm(median);
+        setCapturedAt(new Date().toISOString());
+        setCaptureProgress(100);
+        setError(null);
+        setGuidance("Spot check stopped early — median reading kept.");
+        updateStatus("captured");
+        return;
+      }
+    }
+
+    samplesRef.current = [];
+    lastGoodAtRef.current = null;
+    updateStatus("idle");
     setBpm(null);
+    setCapturedBpm(null);
+    setCapturedAt(null);
+    setCaptureProgress(0);
     setConfidence(null);
     setSignalQuality(null);
     setError(null);
     setGuidance(IDLE_GUIDANCE);
-  }, [teardownMediaAndSession]);
+  }, [teardownMediaAndSession, updateStatus]);
 
   const start = useCallback(async () => {
     runIdRef.current += 1;
     const currentRunId = runIdRef.current;
     teardownMediaAndSession();
+    samplesRef.current = [];
+    lastGoodAtRef.current = null;
 
     if (
       typeof window === "undefined" ||
       !window.isSecureContext ||
       !navigator.mediaDevices?.getUserMedia
     ) {
-      setStatus("error");
+      updateStatus("error");
       setIsStarting(false);
       setBpm(null);
+      setCapturedBpm(null);
+      setCapturedAt(null);
+      setCaptureProgress(0);
       setError(
         "Face camera rPPG requires HTTPS (or localhost) and a browser with webcam support."
       );
@@ -112,15 +161,18 @@ export function useFaceRppg(): UseFaceRppgResult {
 
     const videoEl = videoRef.current;
     if (!videoEl) {
-      setStatus("error");
+      updateStatus("error");
       setError("Camera preview surface is not ready yet. Please try again.");
       return;
     }
 
     setIsStarting(true);
-    setStatus("starting");
+    updateStatus("starting");
     setError(null);
     setBpm(null);
+    setCapturedBpm(null);
+    setCapturedAt(null);
+    setCaptureProgress(0);
     setConfidence(null);
     setSignalQuality(null);
     setGuidance("Requesting front camera access...");
@@ -160,7 +212,6 @@ export function useFaceRppg(): UseFaceRppgResult {
         return;
       }
 
-      // Ensure video metadata & playback are ready before MediaPipeFrameSource sizes its canvas.
       await rppgModule.ensureVideoPlaying(videoEl, { timeoutMs: 5000 });
 
       if (runIdRef.current !== currentRunId) {
@@ -205,7 +256,7 @@ export function useFaceRppg(): UseFaceRppgResult {
           ? "Optical pulse WebAssembly module is not cached offline yet. Open Face Camera preview once while online to cache it."
           : "Optical pulse WebAssembly engine could not initialise in this browser.";
         setIsStarting(false);
-        setStatus("error");
+        updateStatus("error");
         setError(fallbackMsg);
         setGuidance(
           isOfflineNow
@@ -220,7 +271,7 @@ export function useFaceRppg(): UseFaceRppgResult {
       const adapterSource = createRppgAdapterSource(session);
 
       setIsStarting(false);
-      setStatus("warming_up");
+      updateStatus("warming_up");
       setGuidance(
         "Warming up (~10s) — centre your face in even light and hold still."
       );
@@ -237,8 +288,9 @@ export function useFaceRppg(): UseFaceRppgResult {
               snapshot.normalizedError?.message ??
               "Face camera pulse engine encountered a runtime error.";
             teardownMediaAndSession();
-            setStatus("error");
+            updateStatus("error");
             setBpm(null);
+            setCaptureProgress(0);
             setError(failMsg);
             setGuidance(failMsg);
             return;
@@ -248,22 +300,67 @@ export function useFaceRppg(): UseFaceRppgResult {
             snapshot.publishBpm,
             snapshot.canPublish
           );
-          setBpm(validBpm);
+          const nowMs = Date.now();
 
           if (validBpm !== null) {
-            setStatus("measuring");
-            setGuidance(
-              snapshot.guidance.message ||
-                "Signal locked — stay still in even light for steady readings."
+            samplesRef.current.push(validBpm);
+            lastGoodAtRef.current = nowMs;
+            const median = computeMedianBpm(samplesRef.current);
+            const progress = computeCaptureProgress(
+              samplesRef.current.length,
+              CAPTURE_TARGET_SAMPLES.face
             );
-          } else if (snapshot.status === "degraded") {
-            setStatus("degraded");
+            setBpm(median);
+            setCaptureProgress(progress);
+
+            if (
+              median !== null &&
+              samplesRef.current.length >= CAPTURE_TARGET_SAMPLES.face
+            ) {
+              runIdRef.current += 1;
+              teardownMediaAndSession();
+              setCapturedBpm(median);
+              setCapturedAt(new Date().toISOString());
+              setCaptureProgress(100);
+              updateStatus("captured");
+              setGuidance("Spot check complete — camera turned off automatically.");
+              return;
+            }
+
+            updateStatus("measuring");
+            setGuidance(
+              "Signal locked — hold still while capturing a calm median reading."
+            );
+            return;
+          }
+
+          const lastGoodAt = lastGoodAtRef.current;
+          const withinDipTolerance =
+            samplesRef.current.length > 0 &&
+            lastGoodAt !== null &&
+            nowMs - lastGoodAt < FACE_DIP_TOLERANCE_MS;
+
+          if (withinDipTolerance) {
+            setBpm(computeMedianBpm(samplesRef.current));
+            updateStatus("measuring");
+            setGuidance("Hold still — stabilizing signal...");
+            return;
+          }
+
+          // Signal remained poor beyond dip tolerance or has not locked yet.
+          samplesRef.current = [];
+          lastGoodAtRef.current = null;
+          setBpm(null);
+          setCaptureProgress(0);
+
+          if (snapshot.status === "degraded") {
+            updateStatus("degraded");
             setGuidance(
               snapshot.guidance.message ||
                 "Low optical signal — face an even light source and reduce movement."
             );
           } else {
-            setStatus("warming_up");
+            updateStatus("warming_up");
             setGuidance(
               snapshot.guidance.message ||
                 "Collecting ~10s optical window — keep your face centred and still."
@@ -275,8 +372,9 @@ export function useFaceRppg(): UseFaceRppgResult {
             "Unable to read optical pulse metrics."
           );
           teardownMediaAndSession();
-          setStatus("error");
+          updateStatus("error");
           setBpm(null);
+          setCaptureProgress(0);
           setError(msg);
           setGuidance(msg);
         }
@@ -298,14 +396,15 @@ export function useFaceRppg(): UseFaceRppgResult {
         "Unable to start face camera rPPG on this device."
       );
       setIsStarting(false);
-      setStatus("error");
+      updateStatus("error");
       setBpm(null);
+      setCaptureProgress(0);
       setConfidence(null);
       setSignalQuality(null);
       setError(msg);
       setGuidance(msg);
     }
-  }, [teardownMediaAndSession]);
+  }, [teardownMediaAndSession, updateStatus]);
 
   useEffect(() => {
     return () => {
@@ -325,7 +424,11 @@ export function useFaceRppg(): UseFaceRppgResult {
     status,
     isActive,
     isStarting,
+    isCaptured: status === "captured",
     bpm,
+    capturedBpm,
+    capturedAt,
+    captureProgress,
     confidence,
     signalQuality,
     guidance,
