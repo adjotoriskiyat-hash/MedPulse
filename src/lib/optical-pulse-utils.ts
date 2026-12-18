@@ -144,6 +144,29 @@ export function evaluateTorchBlackoutSample(input: {
   };
 }
 
+/**
+ * Build per-capability manual lock constraints for exposure/white-balance while preserving
+ * `torch: true` in the same constraint object so Android Camera2 does not extinguish the flash.
+ */
+export function buildExposureLockConstraintSets(
+  capabilities: Record<string, unknown> | null | undefined,
+  preserveTorch: boolean
+): Array<Record<string, unknown>> {
+  if (!capabilities || typeof capabilities !== "object") {
+    return [];
+  }
+  const sets: Array<Record<string, unknown>> = [];
+  for (const key of ["exposureMode", "whiteBalanceMode"] as const) {
+    const supported = capabilities[key];
+    if (Array.isArray(supported) && supported.includes("manual")) {
+      sets.push(
+        preserveTorch ? { [key]: "manual", torch: true } : { [key]: "manual" }
+      );
+    }
+  }
+  return sets;
+}
+
 export type OpticalBadgeTone = "good" | "active" | "error" | "idle";
 
 export interface OpticalStatusBadge {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { PPG, PPGMetrics, PPGState } from "@sontakey/ppg-js";
 import {
+  buildExposureLockConstraintSets,
   CAPTURE_TARGET_SAMPLES,
   computeCaptureProgress,
   computeMedianBpm,
@@ -75,22 +76,23 @@ function getActiveVideoTrack(videoEl: HTMLVideoElement | null): MediaStreamTrack
   return stream.getVideoTracks()[0] ?? null;
 }
 
-async function safelyLockExposureAndWb(videoEl: HTMLVideoElement | null): Promise<void> {
+async function safelyLockExposureAndWb(
+  videoEl: HTMLVideoElement | null,
+  preserveTorch: boolean
+): Promise<void> {
   const track = getActiveVideoTrack(videoEl);
   if (!track || track.readyState !== "live" || typeof track.getCapabilities !== "function") {
     return;
   }
   try {
     const caps = track.getCapabilities() as Record<string, unknown>;
-    for (const key of ["exposureMode", "whiteBalanceMode"] as const) {
-      const supported = caps[key];
-      if (Array.isArray(supported) && supported.includes("manual")) {
-        await track
-          .applyConstraints({
-            advanced: [{ [key]: "manual" } as MediaTrackConstraintSet],
-          })
-          .catch(() => {});
-      }
+    const constraintSets = buildExposureLockConstraintSets(caps, preserveTorch);
+    for (const set of constraintSets) {
+      await track
+        .applyConstraints({
+          advanced: [set as MediaTrackConstraintSet],
+        })
+        .catch(() => {});
     }
   } catch {
     // Ignore unsupported camera constraint capabilities.
@@ -212,7 +214,13 @@ export function useFingertipPpg(): UseFingertipPpgResult {
         if (runIdRef.current !== expectedRunId) return;
         const videoEl = videoRef.current;
         const canvas = sampleCanvasRef.current;
-        if (!videoEl || !canvas || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
+        if (
+          !videoEl ||
+          !canvas ||
+          videoEl.readyState < 2 ||
+          videoEl.videoWidth === 0 ||
+          videoEl.videoHeight === 0
+        ) {
           return;
         }
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
@@ -441,9 +449,9 @@ export function useFingertipPpg(): UseFingertipPpgResult {
           };
           setQualityLabel("Settling (~2s)...");
           setGuidance("Finger detected — hold still for ~2 seconds while signal locks.");
-          if (!exposureLockedRef.current) {
+          if (!exposureLockedRef.current && blackoutStateRef.current.hadBrightFinger) {
             exposureLockedRef.current = true;
-            void safelyLockExposureAndWb(videoRef.current);
+            void safelyLockExposureAndWb(videoRef.current, detectedTorch === true);
           }
         } else if (mapped === "measuring") {
           clearNoFingerTimer();

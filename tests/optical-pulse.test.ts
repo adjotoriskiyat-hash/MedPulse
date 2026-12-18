@@ -3,6 +3,7 @@ import path from "path";
 import { createRppgAppAdapter } from "@elata-biosciences/rppg-web";
 import { describe, expect, it } from "vitest";
 import {
+  buildExposureLockConstraintSets,
   buildWaveformPoints,
   CAPTURE_TARGET_SAMPLES,
   computeCaptureProgress,
@@ -345,5 +346,28 @@ describe("Optical Pulse Preview helpers and guardrails", () => {
     });
     expect(res.action).toBe("blackout_stop");
     expect(res.nextState.blackoutConfirmed).toBe(true);
+
+    // 5. Exposure/white-balance lock preserves torch:true in the same constraint call on Android Camera2
+    expect(
+      buildExposureLockConstraintSets(
+        { exposureMode: ["continuous", "manual"], whiteBalanceMode: ["continuous", "manual"] },
+        true
+      )
+    ).toEqual([
+      { exposureMode: "manual", torch: true },
+      { whiteBalanceMode: "manual", torch: true },
+    ]);
+    expect(
+      buildExposureLockConstraintSets({ exposureMode: ["manual"] }, false)
+    ).toEqual([{ exposureMode: "manual" }]);
+    expect(buildExposureLockConstraintSets({ exposureMode: ["continuous"] }, true)).toEqual([]);
+
+    // 6. Blackout sampler checks both videoWidth === 0 and videoHeight === 0
+    const hookSrc = fs.readFileSync(
+      path.join(process.cwd(), "src", "hooks", "useFingertipPpg.ts"),
+      "utf8"
+    );
+    expect(hookSrc).toContain("videoEl.videoWidth === 0");
+    expect(hookSrc).toContain("videoEl.videoHeight === 0");
   });
 });
