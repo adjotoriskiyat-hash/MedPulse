@@ -19,11 +19,130 @@ export type FaceRppgStatus =
 
 export const CAPTURE_TARGET_SAMPLES = {
   face: 10,
-  fingertip: 8,
+  fingertip: 4,
 } as const;
 
 export const MIN_MANUAL_CAPTURE_SAMPLES = 3;
 export const FACE_DIP_TOLERANCE_MS = 3000;
+
+export const FINGERTIP_PPG_CONFIG = {
+  hopSec: 1,
+  settleSec: 2,
+  driftEnterFraction: 0.2,
+  driftExitFraction: 0.28,
+  driftFloorCounts: 12,
+  bounceGraceSec: 1.5,
+  minRed: 35,
+  minRedShare: 0.42,
+  minIbiCount60s: 5,
+  minBpm: 40,
+  maxBpm: 180,
+} as const;
+
+export type FingertipTorchState =
+  | "unknown"
+  | "active"
+  | "retrying"
+  | "blackout"
+  | "unsupported";
+
+export interface TorchBlackoutState {
+  hadBrightFinger: boolean;
+  darkSinceMs: number | null;
+  reapplyAttempted: boolean;
+  blackoutConfirmed: boolean;
+}
+
+export type TorchBlackoutAction = "none" | "attempt_reapply" | "blackout_stop";
+
+export const TORCH_BLACKOUT_DARK_THRESHOLD = 12;
+export const TORCH_BLACKOUT_BRIGHT_RED_THRESHOLD = 35;
+export const TORCH_BLACKOUT_HOLD_MS = 1500;
+
+export function createInitialTorchBlackoutState(): TorchBlackoutState {
+  return {
+    hadBrightFinger: false,
+    darkSinceMs: null,
+    reapplyAttempted: false,
+    blackoutConfirmed: false,
+  };
+}
+
+/**
+ * Pure state transition for detecting sudden Android thermal torch shutoff.
+ * Distinguishes pitch-black torch blackout (R/G/B all < 12 after a bright red finger was seen)
+ * from lifting a finger into ambient room light.
+ */
+export function evaluateTorchBlackoutSample(input: {
+  nowMs: number;
+  redMean: number;
+  greenMean: number;
+  blueMean: number;
+  prevState: TorchBlackoutState;
+}): { nextState: TorchBlackoutState; action: TorchBlackoutAction } {
+  const { nowMs, redMean, greenMean, blueMean, prevState } = input;
+  if (prevState.blackoutConfirmed) {
+    return { nextState: prevState, action: "none" };
+  }
+
+  const isBrightRed = redMean >= TORCH_BLACKOUT_BRIGHT_RED_THRESHOLD;
+  if (isBrightRed) {
+    return {
+      nextState: {
+        ...prevState,
+        hadBrightFinger: true,
+        darkSinceMs: null,
+      },
+      action: "none",
+    };
+  }
+
+  const isPitchBlack =
+    redMean < TORCH_BLACKOUT_DARK_THRESHOLD &&
+    greenMean < TORCH_BLACKOUT_DARK_THRESHOLD &&
+    blueMean < TORCH_BLACKOUT_DARK_THRESHOLD;
+
+  if (!prevState.hadBrightFinger || !isPitchBlack) {
+    return {
+      nextState: {
+        ...prevState,
+        darkSinceMs: null,
+      },
+      action: "none",
+    };
+  }
+
+  const darkSinceMs = prevState.darkSinceMs ?? nowMs;
+  if (nowMs - darkSinceMs < TORCH_BLACKOUT_HOLD_MS) {
+    return {
+      nextState: {
+        ...prevState,
+        darkSinceMs,
+      },
+      action: "none",
+    };
+  }
+
+  if (!prevState.reapplyAttempted) {
+    return {
+      nextState: {
+        ...prevState,
+        darkSinceMs: nowMs,
+        reapplyAttempted: true,
+      },
+      action: "attempt_reapply",
+    };
+  }
+
+  return {
+    nextState: {
+      ...prevState,
+      darkSinceMs,
+      blackoutConfirmed: true,
+    },
+    action: "blackout_stop",
+  };
+}
 
 export type OpticalBadgeTone = "good" | "active" | "error" | "idle";
 
@@ -65,7 +184,7 @@ export function getFingertipStatusBadge(
         ? { label: "Good signal", tone: "good" }
         : { label: "Measuring", tone: "active" };
     case "settling":
-      return { label: "Settling (~6s)", tone: "active" };
+      return { label: "Settling (~2s)", tone: "active" };
     case "no_finger":
       return { label: "Place fingertip", tone: "active" };
     case "error":
@@ -92,13 +211,15 @@ export function mapFingertipState(rawState: string): FingertipPpgStatus {
 /** Return a rounded integer BPM only when the quality gate passed and value is physiological. */
 export function sanitizeOpticalBpm(
   bpm: number | null | undefined,
-  qualityPassed: boolean
+  qualityPassed: boolean,
+  minBpm = 35,
+  maxBpm = 220
 ): number | null {
   if (!qualityPassed || typeof bpm !== "number" || !Number.isFinite(bpm)) {
     return null;
   }
   const rounded = Math.round(bpm);
-  if (rounded < 35 || rounded > 220) {
+  if (rounded < minBpm || rounded > maxBpm) {
     return null;
   }
   return rounded;

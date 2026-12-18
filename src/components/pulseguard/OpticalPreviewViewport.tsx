@@ -2,7 +2,10 @@
 
 import type { RefObject } from "react";
 import { Activity, Camera, Flashlight } from "lucide-react";
-import { buildWaveformPoints } from "@/lib/optical-pulse-utils";
+import {
+  buildWaveformPoints,
+  type FingertipTorchState,
+} from "@/lib/optical-pulse-utils";
 
 interface OpticalPreviewViewportProps {
   mode: "face" | "fingertip";
@@ -12,7 +15,7 @@ interface OpticalPreviewViewportProps {
   fingertipActive: boolean;
   showAlignmentHint?: boolean;
   waveform: readonly number[];
-  torchSupported: boolean | null;
+  torchState: FingertipTorchState;
 }
 
 export function OpticalPreviewViewport({
@@ -23,7 +26,7 @@ export function OpticalPreviewViewport({
   fingertipActive,
   showAlignmentHint = false,
   waveform,
-  torchSupported,
+  torchState,
 }: OpticalPreviewViewportProps) {
   if (mode === "face") {
     return (
@@ -68,13 +71,25 @@ export function OpticalPreviewViewport({
           <Activity className="h-3.5 w-3.5 text-[#5EEAD4]" />
           Live optical PPG waveform
         </span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-medium text-[#E2F1F0]">
-          <Flashlight className="h-3 w-3 text-[#5EEAD4]" />
-          {torchSupported === null
-            ? "Rear camera + flash"
-            : torchSupported
-              ? "Flash active"
-              : "No torch (bright light)"}
+        <span
+          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+            torchState === "blackout"
+              ? "bg-[#DC2626] text-white"
+              : torchState === "retrying"
+                ? "bg-[#FEF3C7] text-[#92400E]"
+                : "bg-white/10 text-[#E2F1F0]"
+          }`}
+        >
+          <Flashlight className="h-3 w-3 shrink-0" />
+          {torchState === "active"
+            ? "Flash active"
+            : torchState === "retrying"
+              ? "Restoring flash..."
+              : torchState === "blackout"
+                ? "Flash auto-dimmed"
+                : torchState === "unsupported"
+                  ? "No torch (bright light)"
+                  : "Rear camera + flash"}
         </span>
       </div>
 

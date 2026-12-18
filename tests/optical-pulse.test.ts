@@ -7,7 +7,10 @@ import {
   CAPTURE_TARGET_SAMPLES,
   computeCaptureProgress,
   computeMedianBpm,
+  createInitialTorchBlackoutState,
   createRppgAdapterSource,
+  evaluateTorchBlackoutSample,
+  FINGERTIP_PPG_CONFIG,
   formatCameraError,
   getFaceStatusBadge,
   getFingertipStatusBadge,
@@ -262,8 +265,85 @@ describe("Optical Pulse Preview helpers and guardrails", () => {
     expect(computeCaptureProgress(5, CAPTURE_TARGET_SAMPLES.face)).toBe(50);
     expect(computeCaptureProgress(10, CAPTURE_TARGET_SAMPLES.face)).toBe(100);
     expect(computeCaptureProgress(15, CAPTURE_TARGET_SAMPLES.face)).toBe(100);
-    expect(computeCaptureProgress(4, CAPTURE_TARGET_SAMPLES.fingertip)).toBe(50);
+    expect(computeCaptureProgress(2, CAPTURE_TARGET_SAMPLES.fingertip)).toBe(50);
+    expect(computeCaptureProgress(4, CAPTURE_TARGET_SAMPLES.fingertip)).toBe(100);
     expect(computeCaptureProgress(-2, CAPTURE_TARGET_SAMPLES.fingertip)).toBe(0);
     expect(computeCaptureProgress(3, 0)).toBe(0);
+  });
+
+  it("uses Android-tolerant fingertip settling config and detects sudden torch blackout without false positives", () => {
+    expect(FINGERTIP_PPG_CONFIG.settleSec).toBe(2);
+    expect(FINGERTIP_PPG_CONFIG.driftEnterFraction).toBeGreaterThanOrEqual(0.18);
+    expect(FINGERTIP_PPG_CONFIG.driftExitFraction).toBeGreaterThan(
+      FINGERTIP_PPG_CONFIG.driftEnterFraction
+    );
+    expect(CAPTURE_TARGET_SAMPLES.fingertip).toBe(4);
+    expect(
+      sanitizeOpticalBpm(38, true, FINGERTIP_PPG_CONFIG.minBpm, FINGERTIP_PPG_CONFIG.maxBpm)
+    ).toBeNull();
+    expect(
+      sanitizeOpticalBpm(185, true, FINGERTIP_PPG_CONFIG.minBpm, FINGERTIP_PPG_CONFIG.maxBpm)
+    ).toBeNull();
+    expect(
+      sanitizeOpticalBpm(74, true, FINGERTIP_PPG_CONFIG.minBpm, FINGERTIP_PPG_CONFIG.maxBpm)
+    ).toBe(74);
+
+    // 1. Bright red finger detected first
+    let state = createInitialTorchBlackoutState();
+    let res = evaluateTorchBlackoutSample({
+      nowMs: 1000,
+      redMean: 180,
+      greenMean: 20,
+      blueMean: 15,
+      prevState: state,
+    });
+    expect(res.action).toBe("none");
+    expect(res.nextState.hadBrightFinger).toBe(true);
+    state = res.nextState;
+
+    // 2. Lifting finger into ambient room light must NOT trigger torch blackout
+    res = evaluateTorchBlackoutSample({
+      nowMs: 3000,
+      redMean: 25,
+      greenMean: 30,
+      blueMean: 28,
+      prevState: state,
+    });
+    expect(res.action).toBe("none");
+    expect(res.nextState.darkSinceMs).toBeNull();
+    state = res.nextState;
+
+    // 3. Sudden pitch-black frame lasting >= 1.5s triggers ONE torch reapply attempt
+    res = evaluateTorchBlackoutSample({
+      nowMs: 4000,
+      redMean: 2,
+      greenMean: 2,
+      blueMean: 2,
+      prevState: state,
+    });
+    expect(res.action).toBe("none");
+    state = res.nextState;
+
+    res = evaluateTorchBlackoutSample({
+      nowMs: 5600,
+      redMean: 1,
+      greenMean: 1,
+      blueMean: 1,
+      prevState: state,
+    });
+    expect(res.action).toBe("attempt_reapply");
+    expect(res.nextState.reapplyAttempted).toBe(true);
+    state = res.nextState;
+
+    // 4. Staying pitch black for another >= 1.5s after reapply confirms blackout_stop
+    res = evaluateTorchBlackoutSample({
+      nowMs: 7200,
+      redMean: 1,
+      greenMean: 1,
+      blueMean: 1,
+      prevState: state,
+    });
+    expect(res.action).toBe("blackout_stop");
+    expect(res.nextState.blackoutConfirmed).toBe(true);
   });
 });

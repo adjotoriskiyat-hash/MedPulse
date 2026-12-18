@@ -158,7 +158,7 @@ export function OpticalPulsePreviewCard() {
               fingertipActive={fingertip.isActive}
               showAlignmentHint={fingertip.showAlignmentHint}
               waveform={fingertip.waveform}
-              torchSupported={fingertip.torchSupported}
+              torchState={fingertip.torchState}
             />
             <OpticalReadoutPanel
               mode={mode}
